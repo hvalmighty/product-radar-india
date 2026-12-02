@@ -1,0 +1,3 @@
+- [x] Add shared client selection to every portfolio analytics view.
+- [x] Add portfolio health explanations with macro and micro factors, distinguishing evidence from hypotheses.
+- [x] Verify client switching, health calculations, and mobile layout.

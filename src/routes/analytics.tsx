@@ -1,5 +1,9 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Fragment, useMemo, useState } from "react";
+import { createContext, useContext, Fragment, useMemo, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Select as ClientSelect, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
+import { PortfolioHealth } from "@/components/portfolio-health";
+import { scopePortfolioData } from "@/lib/portfolio-health";
 import {
   ArrowLeft, BarChart3, TrendingUp, TrendingDown, Users, Briefcase, Wallet, Target,
   Award, AlertCircle, Activity, IndianRupee, ArrowUpRight, ArrowDownRight,
@@ -25,6 +29,10 @@ export const Route = createFileRoute("/analytics")({
   head: () => ({
     meta: [
       { title: "Analytics · mPower Wealth" },
+      { property: "og:title", content: "Analytics · mPower Wealth" },
+      { property: "og:description", content: "Client-scoped portfolio analytics and health insights covering macro and micro performance factors." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
       { name: "description", content: "Configurable, pivotable analytics for wealth-management CXOs and portfolio managers — dissect business KPIs and portfolio health across any dimension." },
     ],
   }),
@@ -616,14 +624,35 @@ const P_DIM_LABEL: Record<PDim, string> = {
 
 // FlatHolding type + flatHoldings/lookthroughHoldings now come from @/lib/analytics-data.
 
+type PortfolioScope = ReturnType<typeof scopePortfolioData> & { clientId: string; setClientId: (id: string) => void };
+const PortfolioScopeContext = createContext<PortfolioScope | null>(null);
+function usePortfolioScope() {
+  const scope = useContext(PortfolioScopeContext);
+  if (!scope) throw new Error("Portfolio views require a selected client");
+  return scope;
+}
+
 function PortfolioAnalytics() {
-  const [view, setView] = useState<"healthcheck" | "pivot" | "drift" | "concentration" | "underperform" | "fees" | "liquidity" | "sectorheat" | "risk" | "riskratios" | "attribution" | "lookup">("healthcheck");
+  const [clientId, setClientId] = useState(clientPortfolios[0]?.id ?? "");
+  const scoped = scopePortfolioData(clientId, clientPortfolios, flatHoldings, lookthroughHoldings);
+  const [view, setView] = useState<"healthcheck" | "pivot" | "drift" | "concentration" | "underperform" | "fees" | "liquidity" | "sectorheat" | "risk" | "riskratios" | "attribution" | "lookup" | "drivers">("healthcheck");
 
   return (
     <main className="px-4 sm:px-6 py-5 space-y-5 max-w-[1600px] mx-auto">
+      <section className="flex flex-wrap items-end justify-between gap-3 border-b border-border pb-4">
+        <div className="w-full sm:w-80 min-w-0">
+          <label htmlFor="analytics-client" className="block text-xs font-medium mb-2">Client / Portfolio</label>
+          <ClientSelect value={scoped.selected?.id ?? ""} onValueChange={setClientId}>
+            <SelectTrigger id="analytics-client" aria-label="Client / Portfolio"><SelectValue placeholder="Select client" /></SelectTrigger>
+            <SelectContent>{clientPortfolios.map(p => <SelectItem key={p.id} value={p.id}>{p.client}</SelectItem>)}</SelectContent>
+          </ClientSelect>
+        </div>
+        <div className="text-xs text-muted-foreground">{scoped.selected?.segment} · {scoped.selected?.rm} · {fmtCr(scoped.selected?.aum ?? 0)} · {scoped.selected?.holdings.length ?? 0} holdings</div>
+      </section>
       <div className="flex flex-wrap gap-2">
         {([
           { k: "healthcheck",   label: "Health Dashboard",         icon: <Shield className="h-3.5 w-3.5" /> },
+          { k: "drivers", label: "Portfolio Health & Drivers", icon: <Activity className="h-3.5 w-3.5" /> },
           { k: "pivot",         label: "Holdings Pivot",           icon: <Settings2 className="h-3.5 w-3.5" /> },
           { k: "drift",         label: "Allocation Drift vs IPS",  icon: <Target className="h-3.5 w-3.5" /> },
           { k: "concentration", label: "Concentration Risk",       icon: <AlertTriangle className="h-3.5 w-3.5" /> },
@@ -636,14 +665,18 @@ function PortfolioAnalytics() {
           { k: "attribution",   label: "Attribution (BF)",         icon: <BarChart2 className="h-3.5 w-3.5" /> },
           { k: "lookup",        label: "Security Lookup",          icon: <Search className="h-3.5 w-3.5" /> },
         ] as const).map(t => (
-          <button
+          <Button
+            size="sm"
+            variant={view === t.k ? "default" : "outline"}
             key={t.k}
             onClick={() => setView(t.k)}
             className={`flex items-center gap-1.5 px-3 py-1.5 text-[11px] rounded-md border ${view === t.k ? "bg-primary text-primary-foreground border-primary" : "border-border bg-card hover:bg-muted"}`}
-          >{t.icon}{t.label}</button>
+          >{t.icon}{t.label}</Button>
         ))}
       </div>
 
+      <PortfolioScopeContext.Provider key={scoped.selected?.id ?? "empty"} value={{ ...scoped, clientId: scoped.selected?.id ?? "", setClientId }}>
+      {view === "drivers" && scoped.selected && <PortfolioHealth portfolio={scoped.selected} lookthrough={scoped.lookthroughHoldings} />}
       {view === "healthcheck" && <HealthDashboard />}
       {view === "pivot" && <HoldingsPivot />}
       {view === "drift" && <DriftView />}
@@ -656,9 +689,10 @@ function PortfolioAnalytics() {
       {view === "riskratios" && <RiskRatiosView />}
       {view === "attribution" && <AttributionView />}
       {view === "lookup" && <LookupView />}
+      </PortfolioScopeContext.Provider>
 
       <p className="text-[10px] text-muted-foreground text-center pt-2">
-        Portfolio analytics studio — pivot, drilldown and health checks across all client portfolios. All data illustrative.
+        Illustrative portfolio data · Selected client applies to every portfolio view.
       </p>
     </main>
   );
@@ -666,6 +700,7 @@ function PortfolioAnalytics() {
 
 // ---- Health Dashboard ----
 function HealthDashboard() {
+  const { clientPortfolios, flatHoldings, lookthroughHoldings } = usePortfolioScope();
   const checks = useMemo(() => {
     return clientPortfolios.map(p => {
       const allocByClass: Record<string, number> = {};
@@ -770,6 +805,7 @@ function HealthDashboard() {
 
 // ---- Holdings Pivot ----
 function HoldingsPivot() {
+  const { clientPortfolios, flatHoldings, lookthroughHoldings } = usePortfolioScope();
   const [rowDim, setRowDim] = useState<PDim>("client");
   const [colDim, setColDim] = useState<PDim | "none">("assetClass");
   const [lookthrough, setLookthrough] = useState(true);
@@ -892,6 +928,7 @@ function HoldingsPivot() {
 
 // ---- Drift View ----
 function DriftView() {
+  const { clientPortfolios, flatHoldings, lookthroughHoldings } = usePortfolioScope();
   const rows = clientPortfolios.map(p => {
     const a: Record<string, number> = { Equity: 0, "Fixed Income": 0, Alternates: 0, Cash: 0 };
     p.holdings.forEach(h => { a[h.assetClass] += h.value; });
@@ -980,6 +1017,7 @@ function concentrationFor(p: ClientPortfolio) {
 }
 
 function ConcentrationView() {
+  const { clientPortfolios, flatHoldings, lookthroughHoldings } = usePortfolioScope();
   const rows = clientPortfolios.map(p => ({ p, c: concentrationFor(p) }))
     .sort((a, b) => Math.max(b.c.issuer.pct, b.c.amc.pct, b.c.product.pct, b.c.sector.pct) - Math.max(a.c.issuer.pct, a.c.amc.pct, a.c.product.pct, a.c.sector.pct));
   return (
@@ -1033,6 +1071,7 @@ function ConcentrationView() {
 
 // ---- Underperformance ----
 function UnderperformView() {
+  const { clientPortfolios, flatHoldings, lookthroughHoldings } = usePortfolioScope();
   const rows = clientPortfolios.map(p => ({ ...p, alpha: p.ytdReturn - p.benchmarkReturn })).filter(p => p.alpha < 0).sort((a, b) => a.alpha - b.alpha);
   return (
     <Panel title="Portfolios Underperforming Their Benchmark" subtitle="YTD return vs assigned benchmark (negative alpha)">
@@ -1078,17 +1117,18 @@ function UnderperformView() {
 // ---- Lookup ----
 type LookupMode = "client" | "firm";
 function LookupView() {
-  const [mode, setMode] = useState<LookupMode>("firm");
-  const [clientId, setClientId] = useState(clientPortfolios[0].id);
+  const { clientPortfolios, flatHoldings, lookthroughHoldings } = usePortfolioScope();
+  const [mode, setMode] = useState<LookupMode>("client");
+  const { clientId, setClientId } = usePortfolioScope();
   const [query, setQuery] = useState("");
   const [includeLookthrough, setIncludeLookthrough] = useState(true);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const selectedClient = clientPortfolios.find(c => c.id === clientId)!;
+  const selectedClient = clientPortfolios.find(c => c.id === clientId);
 
   // ---- Single-client results ----
   const clientResults = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q || mode !== "client") return [];
+    if (!q || mode !== "client" || !selectedClient) return [];
     type Match = { key: string; holding: Holding; matchType: "direct" | "underlying"; underlying?: { issuer: string; sector: string; weight: number }; effectiveValue: number; };
     const out: Match[] = [];
     for (const h of selectedClient.holdings) {
@@ -1150,15 +1190,17 @@ function LookupView() {
     return Array.from(m.entries()).sort((a, b) => b[1] - a[1]).slice(0, 6);
   }, [firmGroups]);
 
+  if (!selectedClient) return <p className="text-sm text-muted-foreground">No client portfolio available.</p>;
+
   return (
-    <Panel title="Security / Issuer Lookup" subtitle="Search a security, issuer, AMC or sector — across a single client or firm-wide across all portfolios. Includes MF underlying drilldown.">
+    <Panel title="Security / Issuer Lookup" subtitle="Search a security, issuer, AMC or sector — within the selected client portfolio. Includes MF underlying drilldown.">
       {/* Mode + controls */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-3 mb-4">
         <div className="md:col-span-3">
           <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Scope</label>
           <div className="mt-1 inline-flex rounded-md border border-border bg-card p-0.5 w-full">
             {([
-              { k: "firm" as const, label: "Firm-wide" },
+              { k: "firm" as const, label: "Exposure summary" },
               { k: "client" as const, label: "Single Client" },
             ]).map(o => (
               <button
@@ -1297,7 +1339,7 @@ function LookupView() {
 
           {query && firmIssuerSplit.length > 1 && (
             <div className="mb-3 p-3 rounded-md bg-card border border-border">
-              <div className="text-[10px] uppercase tracking-wider text-muted-foreground mb-2">Exposure split by matched issuer (firm-wide)</div>
+              <div className="text-[10px] uppercase tracking-wider text-muted-foreground mb-2">Exposure split by matched issuer (selected client)</div>
               <div className="flex flex-wrap gap-2">
                 {firmIssuerSplit.map(([iss, val]) => (
                   <div key={iss} className="text-[10px] px-2 py-1 rounded border border-border bg-muted/40">
@@ -1324,7 +1366,7 @@ function LookupView() {
                 </tr>
               </thead>
               <tbody>
-                {!query && <tr><td colSpan={8} className="p-4 text-center text-muted-foreground">Enter a security, issuer, AMC or sector to find every client portfolio that holds it.</td></tr>}
+                {!query && <tr><td colSpan={8} className="p-4 text-center text-muted-foreground">Enter a security, issuer, AMC or sector to inspect the selected portfolio.</td></tr>}
                 {query && firmGroups.length === 0 && <tr><td colSpan={8} className="p-4 text-center text-muted-foreground">No portfolio across the firm holds "{query}".</td></tr>}
                 {firmGroups.map(g => {
                   const open = expanded.has(g.clientId);
@@ -1393,6 +1435,7 @@ function LookupView() {
 // NEW: Fee Leakage
 // ============================================================
 function FeeLeakageView() {
+  const { clientPortfolios, flatHoldings, lookthroughHoldings } = usePortfolioScope();
   // benchmark fee by product (illustrative median)
   const BENCH: Record<string, number> = { MF: 1.10, PMS: 1.80, AIF: 2.00, Equity: 0.20, Bond: 0.40, Cash: 0.00 };
   const rows = useMemo(() => clientPortfolios.map(p => {
@@ -1480,6 +1523,7 @@ function FeeLeakageView() {
 // NEW: Liquidity Ladder
 // ============================================================
 function LiquidityLadderView() {
+  const { clientPortfolios, flatHoldings, lookthroughHoldings } = usePortfolioScope();
   const rows = useMemo(() => clientPortfolios.map(p => {
     const b: Record<string, number> = { "T+1": 0, "T+3": 0, "T+30": 0, "Locked": 0 };
     p.holdings.forEach(h => { b[h.liquidity] += h.value; });
@@ -1497,7 +1541,7 @@ function LiquidityLadderView() {
     <>
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {(["T+1","T+3","T+30","Locked"] as const).map(k => (
-          <KpiCard key={k} icon={<Droplet className="h-4 w-4" />} label={`${k} liquidity`} value={`${(totals[k] / totalAum * 100).toFixed(1)}%`} delta={k === "Locked" ? 1.2 : -0.4} sub="firm-wide" reverse={k === "Locked"} />
+          <KpiCard key={k} icon={<Droplet className="h-4 w-4" />} label={`${k} liquidity`} value={`${(totals[k] / totalAum * 100).toFixed(1)}%`} delta={k === "Locked" ? 1.2 : -0.4} sub="selected client" reverse={k === "Locked"} />
         ))}
       </section>
 
@@ -1558,6 +1602,7 @@ function LiquidityLadderView() {
 // NEW: Sector Heatmap (client × sector, look-through)
 // ============================================================
 function SectorHeatmapView() {
+  const { clientPortfolios, flatHoldings, lookthroughHoldings } = usePortfolioScope();
   const { clients, sectors, matrix, maxCell } = useMemo(() => {
     const bySec = new Map<string, Map<string, number>>();
     const secSet = new Set<string>();
@@ -1622,6 +1667,7 @@ function seededRand(seed: string) {
   return () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return ((h ^= h >>> 16) >>> 0) / 4294967295; };
 }
 function RiskExposureView() {
+  const { clientPortfolios, flatHoldings, lookthroughHoldings } = usePortfolioScope();
   const rows = useMemo(() => clientPortfolios.map(p => {
     const r = seededRand(p.id);
     const eqW = p.holdings.filter(h => h.assetClass === "Equity").reduce((s, h) => s + h.value, 0) / p.aum;
@@ -1839,23 +1885,6 @@ function computeBFAttribution(p: ClientPortfolio) {
   return { rows, totals, benchTotal, portTotal };
 }
 
-function PortfolioPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  return (
-    <div className="min-w-[220px]">
-      <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Portfolio</label>
-      <select
-        value={value}
-        onChange={e => onChange(e.target.value)}
-        className="mt-1 w-full bg-card border border-border rounded-md px-2 py-1.5 text-xs"
-      >
-        {clientPortfolios.map(p => (
-          <option key={p.id} value={p.id}>{p.client} · {fmtCr(p.aum)}</option>
-        ))}
-      </select>
-    </div>
-  );
-}
-
 function RatioTile({ label, value, hint, tone = "neutral" }: { label: string; value: string; hint?: string; tone?: "good" | "bad" | "neutral" }) {
   const cls = tone === "good" ? "text-positive" : tone === "bad" ? "text-negative" : "text-foreground";
   return (
@@ -1868,7 +1897,8 @@ function RatioTile({ label, value, hint, tone = "neutral" }: { label: string; va
 }
 
 function RiskRatiosView() {
-  const [pid, setPid] = useState(clientPortfolios[0]?.id ?? "");
+  const { clientPortfolios, flatHoldings, lookthroughHoldings } = usePortfolioScope();
+  const { clientId: pid } = usePortfolioScope();
   const [rf, setRf] = useState(6.75); // 91-D T-bill proxy, %
   const p = clientPortfolios.find(x => x.id === pid) ?? clientPortfolios[0];
   const r = useMemo(() => computeRiskRatios(p, rf), [p, rf]);
@@ -1884,7 +1914,6 @@ function RiskRatiosView() {
         subtitle={`Selected portfolio vs ${p.benchmark} — 36-month synthetic series, annualised`}
         right={
           <div className="flex items-end gap-2">
-            <PortfolioPicker value={p.id} onChange={setPid} />
             <div>
               <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Risk-free (%)</label>
               <input
@@ -1942,7 +1971,8 @@ function RiskRatiosView() {
 }
 
 function AttributionView() {
-  const [pid, setPid] = useState(clientPortfolios[0]?.id ?? "");
+  const { clientPortfolios, flatHoldings, lookthroughHoldings } = usePortfolioScope();
+  const { clientId: pid } = usePortfolioScope();
   const p = clientPortfolios.find(x => x.id === pid) ?? clientPortfolios[0];
   const bf = useMemo(() => computeBFAttribution(p), [p]);
   const chartData = bf.rows.map(r => ({
@@ -1954,7 +1984,6 @@ function AttributionView() {
       <Panel
         title="Performance Attribution — Brinson–Fachler"
         subtitle={`Decomposes active return of ${p.client} vs ${p.benchmark} into allocation, selection & interaction effects`}
-        right={<PortfolioPicker value={p.id} onChange={setPid} />}
       >
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
           <RatioTile label="Portfolio Return" value={pct(bf.portTotal)} tone={bf.portTotal >= bf.benchTotal ? "good" : "bad"} hint="Weighted class returns" />

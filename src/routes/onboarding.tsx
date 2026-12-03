@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useRegion } from "@/lib/region";
 import { SingaporeOnboarding } from "@/components/onboarding-singapore";
+import { ThailandOnboarding } from "@/components/onboarding-thailand";
 import {
   UserCircle2,
   ShieldCheck,
@@ -45,6 +46,7 @@ export const Route = createFileRoute("/onboarding")({
 function OnboardingRouter() {
   const { region } = useRegion();
   if (region === "SG") return <SingaporeOnboarding />;
+  if (region === "TH") return <ThailandOnboarding />;
   return <OnboardingPage />;
 }
 
@@ -77,6 +79,7 @@ const COUNTRIES = [
   { code: "US", name: "United States" },
   { code: "GB", name: "United Kingdom" },
   { code: "SG", name: "Singapore" },
+  { code: "TH", name: "Thailand" },
   { code: "CA", name: "Canada" },
   { code: "AU", name: "Australia" },
 ];

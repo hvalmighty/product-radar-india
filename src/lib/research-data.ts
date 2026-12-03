@@ -115,7 +115,7 @@ export interface AIF {
   hurdleRate: number;
   carry: number; // %
   managementFee: number; // %
-  domicile: "India - GIFT IFSC" | "India - Onshore";
+  domicile: "India - GIFT IFSC" | "India - Onshore" | "Thailand - Onshore";
   risk: RiskLevel;
   rating: number;
 }

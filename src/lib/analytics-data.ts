@@ -691,8 +691,8 @@ const TH_MF: RegionConfig["mfUnderlyings"] = {
   ],
 };
 
-const eqH = (security: string, sector: string, value: number) => ({ security, issuer: security, product: "Equity", assetClass: "Equity", sector, liquidity: "T+2", value, fee: 0 });
-const bdH = (security: string, issuer: string, sector: string, value: number) => ({ security, issuer, product: "Bond", assetClass: "Fixed Income", sector, liquidity: "T+3", value, fee: 0 });
+const eqH = (security: string, sector: string, value: number): Holding => ({ security, issuer: security, product: "Equity", assetClass: "Equity", sector, liquidity: "T+1", value, fee: 0 });
+const bdH = (security: string, issuer: string, sector: string, value: number): Holding => ({ security, issuer, product: "Bond", assetClass: "Fixed Income", sector, liquidity: "T+3", value, fee: 0 });
 
 const TH_CONFIG: RegionConfig = {
   rmInfo: [
@@ -743,7 +743,7 @@ const TH_CONFIG: RegionConfig = {
         eqH("Gulf Energy Development", "Utilities", 260), eqH("Advanced Info Service", "Telecom", 220), eqH("Delta Electronics Thailand", "Technology", 180),
         bdH("Thai Government Bond LB54", "Thai Government", "Sovereign", 320),
         bdH("CP ALL 3.6% 2030", "CP ALL", "Consumer Staples", 180),
-        { security: "WHA Premium Growth REIT", issuer: "WHA", product: "Equity", assetClass: "Equity", sector: "REIT", liquidity: "T+2", value: 90, fee: 0 },
+        { security: "WHA Premium Growth REIT", issuer: "WHA", product: "Equity", assetClass: "Equity", sector: "REIT", liquidity: "T+1", value: 90, fee: 0 },
         { security: "Kiatnakin Phatra Private Credit I", issuer: "Kiatnakin Phatra PE", amc: "KKP", product: "AIF", assetClass: "Alternates", sector: "Private Credit", liquidity: "Locked", value: 280, fee: 1.8 },
       ],
     },

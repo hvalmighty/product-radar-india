@@ -948,7 +948,7 @@ export function ResearchTerminal() {
                       )}
                       {cat === "EQ" && (
                         <>
-                          <Th label="Stock" k="name" sortKey={sortKey} sortDir={sortDir} onSort={handleSort} align="left" />
+                          {visibleCols[cat].has("name") && <Th label="Stock" k="name" sortKey={sortKey} sortDir={sortDir} onSort={handleSort} align="left" />}
                           <Th label="Sector" k="sector" sortKey={sortKey} sortDir={sortDir} onSort={handleSort} align="left" />
                           <Th label="Cap" k="marketCap" sortKey={sortKey} sortDir={sortDir} onSort={handleSort} align="left" />
                           <Th label="LTP" k="price" sortKey={sortKey} sortDir={sortDir} onSort={handleSort} />
@@ -1229,10 +1229,10 @@ function EQRow({ p, visibleCols, live }: { p: EquityStock; visibleCols: Set<stri
   const capTone = p.marketCap === "Large Cap" ? "bg-info/15 text-info" : p.marketCap === "Mid Cap" ? "bg-warning/20 text-warning" : "bg-negative/15 text-negative";
   return (
     <>
-      {visibleCols.has("ticker") && (
+      {visibleCols.has("name") && (
         <td className="px-3 py-2.5 min-w-[200px]">
-          <div className="font-medium text-[12.5px] whitespace-nowrap">{p.ticker}</div>
-          <div className="text-[10px] text-muted-foreground whitespace-nowrap">{p.name}</div>
+          <div className="font-medium text-[12.5px] whitespace-nowrap">{p.name}</div>
+          <div className="text-[10px] text-muted-foreground mono-num whitespace-nowrap">{p.ticker}</div>
         </td>
       )}
       {visibleCols.has("sector") && (

@@ -3,7 +3,7 @@ import { createContext, useContext, Fragment, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Select as ClientSelect, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { PortfolioHealth } from "@/components/portfolio-health";
-import { scopePortfolioData } from "@/lib/portfolio-health";
+import { ALL_CLIENTS_ID, scopePortfolioData } from "@/lib/portfolio-health";
 import {
   ArrowLeft, BarChart3, TrendingUp, TrendingDown, Users, Briefcase, Wallet, Target,
   Award, AlertCircle, Activity, IndianRupee, ArrowUpRight, ArrowDownRight,
@@ -624,7 +624,12 @@ const P_DIM_LABEL: Record<PDim, string> = {
 
 // FlatHolding type + flatHoldings/lookthroughHoldings now come from @/lib/analytics-data.
 
-type PortfolioScope = ReturnType<typeof scopePortfolioData> & { clientId: string; setClientId: (id: string) => void };
+type PortfolioScope = ReturnType<typeof scopePortfolioData> & {
+  clientId: string;
+  setClientId: (id: string) => void;
+  allClients: boolean;
+  setAllClients: (value: boolean) => void;
+};
 const PortfolioScopeContext = createContext<PortfolioScope | null>(null);
 function usePortfolioScope() {
   const scope = useContext(PortfolioScopeContext);
@@ -634,20 +639,43 @@ function usePortfolioScope() {
 
 function PortfolioAnalytics() {
   const [clientId, setClientId] = useState(clientPortfolios[0]?.id ?? "");
-  const scoped = scopePortfolioData(clientId, clientPortfolios, flatHoldings, lookthroughHoldings);
+  const [allClients, setAllClients] = useState(false);
+  const scoped = scopePortfolioData(allClients ? ALL_CLIENTS_ID : clientId, clientPortfolios, flatHoldings, lookthroughHoldings);
   const [view, setView] = useState<"healthcheck" | "pivot" | "drift" | "concentration" | "underperform" | "fees" | "liquidity" | "sectorheat" | "risk" | "riskratios" | "attribution" | "lookup" | "drivers">("healthcheck");
 
   return (
     <main className="px-4 sm:px-6 py-5 space-y-5 max-w-[1600px] mx-auto">
       <section className="flex flex-wrap items-end justify-between gap-3 border-b border-border pb-4">
         <div className="w-full sm:w-80 min-w-0">
-          <label htmlFor="analytics-client" className="block text-xs font-medium mb-2">Client / Portfolio</label>
-          <ClientSelect value={scoped.selected?.id ?? ""} onValueChange={setClientId}>
+          <label htmlFor="analytics-client" className="block text-xs font-medium mb-2">Client Analytics</label>
+          <ClientSelect
+            value={allClients ? ALL_CLIENTS_ID : scoped.selected?.id ?? ""}
+            disabled={allClients}
+            onValueChange={setClientId}
+          >
             <SelectTrigger id="analytics-client" aria-label="Client / Portfolio"><SelectValue placeholder="Select client" /></SelectTrigger>
-            <SelectContent>{clientPortfolios.map(p => <SelectItem key={p.id} value={p.id}>{p.client}</SelectItem>)}</SelectContent>
+            <SelectContent>
+              {allClients && <SelectItem value={ALL_CLIENTS_ID}>All clients</SelectItem>}
+              {clientPortfolios.map(p => <SelectItem key={p.id} value={p.id}>{p.client}</SelectItem>)}
+            </SelectContent>
           </ClientSelect>
+          <label htmlFor="analytics-all-clients" className="mt-2 flex items-center gap-2 text-xs cursor-pointer">
+            <input
+              id="analytics-all-clients"
+              type="checkbox"
+              checked={allClients}
+              onChange={e => setAllClients(e.target.checked)}
+              className="h-3.5 w-3.5 accent-primary"
+            />
+            <span className="font-medium">All clients</span>
+            <span className="text-muted-foreground">Show combined data</span>
+          </label>
         </div>
-        <div className="text-xs text-muted-foreground">{scoped.selected?.segment} · {scoped.selected?.rm} · {fmtCr(scoped.selected?.aum ?? 0)} · {scoped.selected?.holdings.length ?? 0} holdings</div>
+        <div className="text-xs text-muted-foreground">
+          {allClients
+            ? <>{clientPortfolios.length} clients · {fmtCr(scoped.selected?.aum ?? 0)} · {scoped.selected?.holdings.length ?? 0} holdings</>
+            : <>{scoped.selected?.segment} · {scoped.selected?.rm} · {fmtCr(scoped.selected?.aum ?? 0)} · {scoped.selected?.holdings.length ?? 0} holdings</>}
+        </div>
       </section>
       <div className="flex flex-wrap gap-2">
         {([
@@ -675,7 +703,10 @@ function PortfolioAnalytics() {
         ))}
       </div>
 
-      <PortfolioScopeContext.Provider key={scoped.selected?.id ?? "empty"} value={{ ...scoped, clientId: scoped.selected?.id ?? "", setClientId }}>
+      <PortfolioScopeContext.Provider
+        key={scoped.selected?.id ?? "empty"}
+        value={{ ...scoped, clientId: allClients ? ALL_CLIENTS_ID : scoped.selected?.id ?? "", setClientId, allClients, setAllClients }}
+      >
       {view === "drivers" && scoped.selected && <PortfolioHealth portfolio={scoped.selected} lookthrough={scoped.lookthroughHoldings} />}
       {view === "healthcheck" && <HealthDashboard />}
       {view === "pivot" && <HoldingsPivot />}
@@ -692,7 +723,7 @@ function PortfolioAnalytics() {
       </PortfolioScopeContext.Provider>
 
       <p className="text-[10px] text-muted-foreground text-center pt-2">
-        Illustrative portfolio data · Selected client applies to every portfolio view.
+        Illustrative portfolio data · {allClients ? "Combined data from all clients applies" : "Selected client applies"} to every portfolio view.
       </p>
     </main>
   );
@@ -1119,11 +1150,11 @@ type LookupMode = "client" | "firm";
 function LookupView() {
   const { clientPortfolios, flatHoldings, lookthroughHoldings } = usePortfolioScope();
   const [mode, setMode] = useState<LookupMode>("client");
-  const { clientId, setClientId } = usePortfolioScope();
+  const { clientId, setClientId, selected, allClients } = usePortfolioScope();
   const [query, setQuery] = useState("");
   const [includeLookthrough, setIncludeLookthrough] = useState(true);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const selectedClient = clientPortfolios.find(c => c.id === clientId);
+  const selectedClient = selected;
 
   // ---- Single-client results ----
   const clientResults = useMemo(() => {
@@ -1131,19 +1162,22 @@ function LookupView() {
     if (!q || mode !== "client" || !selectedClient) return [];
     type Match = { key: string; holding: Holding; matchType: "direct" | "underlying"; underlying?: { issuer: string; sector: string; weight: number }; effectiveValue: number; };
     const out: Match[] = [];
-    for (const h of selectedClient.holdings) {
-      const direct = h.security.toLowerCase().includes(q) || h.issuer.toLowerCase().includes(q) || (h.amc ?? "").toLowerCase().includes(q) || h.sector.toLowerCase().includes(q);
-      if (direct) out.push({ key: h.security + ":direct", holding: h, matchType: "direct", effectiveValue: h.value });
-      if (includeLookthrough && h.product === "MF" && h.underlyings) {
-        for (const u of h.underlyings) {
-          if (u.issuer.toLowerCase().includes(q) || u.sector.toLowerCase().includes(q)) {
-            out.push({ key: h.security + ":" + u.issuer, holding: h, matchType: "underlying", underlying: u, effectiveValue: +(h.value * u.weight / 100).toFixed(3) });
+    const portfolios = allClients ? clientPortfolios : [selectedClient];
+    for (const portfolio of portfolios) {
+      for (const h of portfolio.holdings) {
+        const direct = h.security.toLowerCase().includes(q) || h.issuer.toLowerCase().includes(q) || (h.amc ?? "").toLowerCase().includes(q) || h.sector.toLowerCase().includes(q);
+        if (direct) out.push({ key: portfolio.id + ":" + h.security + ":direct", holding: h, matchType: "direct", effectiveValue: h.value });
+        if (includeLookthrough && h.product === "MF" && h.underlyings) {
+          for (const u of h.underlyings) {
+            if (u.issuer.toLowerCase().includes(q) || u.sector.toLowerCase().includes(q)) {
+              out.push({ key: portfolio.id + ":" + h.security + ":" + u.issuer, holding: h, matchType: "underlying", underlying: u, effectiveValue: +(h.value * u.weight / 100).toFixed(3) });
+            }
           }
         }
       }
     }
     return out;
-  }, [selectedClient, query, mode, includeLookthrough]);
+  }, [selectedClient, clientPortfolios, allClients, query, mode, includeLookthrough]);
 
   // ---- Firm-wide results (grouped per portfolio) ----
   type FirmMatch = { key: string; holding: Holding; matchType: "direct" | "underlying"; underlying?: { issuer: string; sector: string; weight: number }; effectiveValue: number; };
@@ -1193,7 +1227,7 @@ function LookupView() {
   if (!selectedClient) return <p className="text-sm text-muted-foreground">No client portfolio available.</p>;
 
   return (
-    <Panel title="Security / Issuer Lookup" subtitle="Search a security, issuer, AMC or sector — within the selected client portfolio. Includes MF underlying drilldown.">
+    <Panel title="Security / Issuer Lookup" subtitle={allClients ? "Search a security, issuer, AMC or sector across all client portfolios. Includes MF underlying drilldown." : "Search a security, issuer, AMC or sector within the selected client portfolio. Includes MF underlying drilldown."}>
       {/* Mode + controls */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-3 mb-4">
         <div className="md:col-span-3">
@@ -1201,7 +1235,7 @@ function LookupView() {
           <div className="mt-1 inline-flex rounded-md border border-border bg-card p-0.5 w-full">
             {([
               { k: "firm" as const, label: "Exposure summary" },
-              { k: "client" as const, label: "Single Client" },
+              { k: "client" as const, label: "Selected scope" },
             ]).map(o => (
               <button
                 key={o.k}
@@ -1211,7 +1245,7 @@ function LookupView() {
             ))}
           </div>
         </div>
-        {mode === "client" && (
+        {mode === "client" && !allClients && (
           <div className="md:col-span-4">
             <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Client</label>
             <select value={clientId} onChange={(e) => { setClientId(e.target.value); setExpanded(new Set()); }} className="mt-1 w-full bg-card border border-border rounded-md px-2 py-1.5 text-xs">
@@ -1219,7 +1253,7 @@ function LookupView() {
             </select>
           </div>
         )}
-        <div className={mode === "client" ? "md:col-span-5" : "md:col-span-9"}>
+        <div className={mode === "client" && !allClients ? "md:col-span-5" : "md:col-span-9"}>
           <label className="text-[10px] uppercase tracking-wider text-muted-foreground">Search security / issuer / AMC / sector</label>
           <div className="mt-1 flex items-center gap-2 bg-card border border-border rounded-md px-2">
             <Search className="h-3.5 w-3.5 text-muted-foreground" />
@@ -1244,7 +1278,7 @@ function LookupView() {
         <>
           {query && (
             <div className="mb-3 p-3 rounded-md bg-primary/5 border border-primary/20 flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs"><span className="font-medium">{clientResults.length}</span> match{clientResults.length === 1 ? "" : "es"} for <span className="font-medium">"{query}"</span> in <span className="font-medium">{selectedClient.client}</span>'s portfolio</div>
+              <div className="text-xs"><span className="font-medium">{clientResults.length}</span> match{clientResults.length === 1 ? "" : "es"} for <span className="font-medium">"{query}"</span> in <span className="font-medium">{allClients ? "all client portfolios" : `${selectedClient.client}'s portfolio`}</span></div>
               <div className="text-xs">Total effective exposure: <span className="font-semibold tabular-nums">{fmtCr(clientTotalExposure)}</span> <span className="text-muted-foreground">({selectedClient.aum ? (clientTotalExposure / selectedClient.aum * 100).toFixed(2) : "0"}% of AUM)</span></div>
             </div>
           )}
@@ -1262,8 +1296,8 @@ function LookupView() {
                 </tr>
               </thead>
               <tbody>
-                {!query && <tr><td colSpan={7} className="p-4 text-center text-muted-foreground">Enter a security, issuer, AMC or sector to search across all holdings of the selected client.</td></tr>}
-                {query && clientResults.length === 0 && <tr><td colSpan={7} className="p-4 text-center text-muted-foreground">No matches in {selectedClient.client}'s portfolio.</td></tr>}
+                {!query && <tr><td colSpan={7} className="p-4 text-center text-muted-foreground">Enter a security, issuer, AMC or sector to search across {allClients ? "all client holdings" : "all holdings of the selected client"}.</td></tr>}
+                {query && clientResults.length === 0 && <tr><td colSpan={7} className="p-4 text-center text-muted-foreground">No matches in {allClients ? "any client portfolio" : `${selectedClient.client}'s portfolio`}.</td></tr>}
                 {clientResults.map(m => {
                   const isMf = m.holding.product === "MF";
                   const open = expanded.has(m.key);
@@ -1339,7 +1373,7 @@ function LookupView() {
 
           {query && firmIssuerSplit.length > 1 && (
             <div className="mb-3 p-3 rounded-md bg-card border border-border">
-              <div className="text-[10px] uppercase tracking-wider text-muted-foreground mb-2">Exposure split by matched issuer (selected client)</div>
+              <div className="text-[10px] uppercase tracking-wider text-muted-foreground mb-2">Exposure split by matched issuer ({allClients ? "all clients" : "selected client"})</div>
               <div className="flex flex-wrap gap-2">
                 {firmIssuerSplit.map(([iss, val]) => (
                   <div key={iss} className="text-[10px] px-2 py-1 rounded border border-border bg-muted/40">
@@ -1897,21 +1931,22 @@ function RatioTile({ label, value, hint, tone = "neutral" }: { label: string; va
 }
 
 function RiskRatiosView() {
-  const { clientPortfolios, flatHoldings, lookthroughHoldings } = usePortfolioScope();
-  const { clientId: pid } = usePortfolioScope();
+  const { selected: p } = usePortfolioScope();
   const [rf, setRf] = useState(6.75); // 91-D T-bill proxy, %
-  const p = clientPortfolios.find(x => x.id === pid) ?? clientPortfolios[0];
-  const r = useMemo(() => computeRiskRatios(p, rf), [p, rf]);
+  const r = useMemo(() => p ? computeRiskRatios(p, rf) : null, [p, rf]);
   const cum = useMemo(() => {
+    if (!r) return [];
     let cp = 100, cb = 100;
     return r.series.map(s => { cp *= 1 + s.port / 100; cb *= 1 + s.bench / 100; return { m: s.m, Portfolio: +cp.toFixed(2), Benchmark: +cb.toFixed(2) }; });
   }, [r]);
+
+  if (!p || !r) return <p className="text-sm text-muted-foreground">No client portfolio available.</p>;
 
   return (
     <>
       <Panel
         title="Risk-Adjusted Performance"
-        subtitle={`Selected portfolio vs ${p.benchmark} — 36-month synthetic series, annualised`}
+        subtitle={`${p.client} vs ${p.benchmark} — 36-month synthetic series, annualised`}
         right={
           <div className="flex items-end gap-2">
             <div>
@@ -1971,10 +2006,9 @@ function RiskRatiosView() {
 }
 
 function AttributionView() {
-  const { clientPortfolios, flatHoldings, lookthroughHoldings } = usePortfolioScope();
-  const { clientId: pid } = usePortfolioScope();
-  const p = clientPortfolios.find(x => x.id === pid) ?? clientPortfolios[0];
-  const bf = useMemo(() => computeBFAttribution(p), [p]);
+  const { selected: p } = usePortfolioScope();
+  const bf = useMemo(() => p ? computeBFAttribution(p) : null, [p]);
+  if (!p || !bf) return <p className="text-sm text-muted-foreground">No client portfolio available.</p>;
   const chartData = bf.rows.map(r => ({
     name: r.c, Allocation: +r.allocation.toFixed(2), Selection: +r.selection.toFixed(2), Interaction: +r.interaction.toFixed(2),
   }));

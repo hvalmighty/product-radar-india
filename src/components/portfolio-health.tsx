@@ -14,7 +14,7 @@ export function PortfolioHealth({ portfolio: p, lookthrough }: { portfolio: Clie
   const cash = h.allocation.find(a => a.assetClass === "Cash");
   const topSector = h.sectors.find(s => !/Mixed|Diversified|Cash/i.test(s.name));
   const topIssuer = h.issuers[0];
-  const rateAuthority = { IN: "RBI policy and domestic bond yields", AE: "US Federal Reserve policy and AED interest rates", PH: "BSP policy and Philippine bond yields", SG: "MAS exchange-rate policy and SGD market rates" }[region];
+  const rateAuthority = { IN: "RBI policy and domestic bond yields", AE: "US Federal Reserve policy and AED interest rates", PH: "BSP policy and Philippine bond yields", SG: "MAS exchange-rate policy and SGD market rates", TH: "Bank of Thailand policy rate and Thai government bond yields" }[region];
   const macro = [
     { factor: "Rates & monetary policy", evidence: `${percent(debt?.actual ?? 0)} fixed income; ${percent(equity?.actual ?? 0)} equity`, mechanism: `${rateAuthority} influence funding costs, valuations and bond prices. Rising yields can hurt longer-duration bonds; falling yields can support them.`, verify: "Policy dates, duration, yield changes and fund NAV returns over the same period." },
     { factor: "Growth & earnings cycle", evidence: `${topSector?.name ?? "Equity"}: ${percent(topSector?.share ?? equity?.actual ?? 0)} look-through exposure`, mechanism: "Stronger demand and earnings revisions can lift exposed companies; slowing activity can weigh on cyclical sectors and credit quality.", verify: "Sector earnings revisions, GDP releases and sector-index returns." },

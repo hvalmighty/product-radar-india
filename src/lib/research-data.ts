@@ -1308,6 +1308,321 @@ const bondsSG: Bond[] = BOND_SEED_SG.map((b, i) => ({
   risk: b.rating === "Sovereign" ? "Low" : b.type === "Perpetual / AT1" ? "Mod-High" : b.rating.startsWith("AA") ? "Low-Mod" : b.rating.startsWith("A") ? "Moderate" : "Mod-High",
 }));
 
+// ================ THAILAND DATASET =================================
+// TH-flavoured mock data. THB-denominated; SET-listed equities, Thai government
+// and state-enterprise bonds, SEC-regulated funds incl. SSF/RMF/Thai ESG, KAsset/SCBAM/Krungsri AM.
+
+const randTH = seeded(6464);
+const pickTH = <T,>(arr: T[]) => arr[Math.floor(randTH() * arr.length)];
+const rTH = (min: number, max: number, dp = 2) => +(min + randTH() * (max - min)).toFixed(dp);
+
+const AMCS_TH = [
+  "Kasikorn Asset Management", "SCB Asset Management", "Krungsri Asset Management", "BBL Asset Management", "Krung Thai Asset Management", "TISCO Asset Management", "Principal Thailand", "UOB Asset Management Thailand", "Eastspring Thailand", "MFC Asset Management", "Land and Houses Fund", "Kiatnakin Phatra AM", "ONE Asset Management", "Talis Asset Management", "Thanachart Fund Eastspring",
+];
+const MF_SUB_TH = [
+  "Thai Equity (SET50)", "Thai Equity Dividend", "Thai Mid & Small Cap", "Global Equity", "US Equity", "China Equity", "Vietnam Equity", "Thai Government Bond", "Thai Corporate Bond", "Global Bond", "Money Market", "Balanced", "SSF - Thai Equity", "RMF - Mixed", "Thai ETH (Thai ETH Fund)",
+];
+const BENCH_TH = [
+  "SET Index TRI", "SET50 Index TRI", "SET100 Index TRI", "MSCI AC World", "MSCI Emerging Markets", "MSCI China", "ThaiBMA Government Bond Index",
+];
+const FUND_MGRS_TH = [
+  "S. Chaiyaporn", "P. Srisuk", "N. Wongsawat", "K. Rattanakul", "T. Boonmee", "A. Siriwan", "C. Tangsiri", "W. Jirasak", "P. Lertpanya", "R. Suwannarat", "M. Thongchai", "J. Kittisak",
+];
+
+const mutualFundsTH: MutualFund[] = Array.from({ length: 30 }, (_, i) => {
+  const sub = pickTH(MF_SUB_TH);
+  const isDebt = ["Thai Government Bond", "Thai Corporate Bond", "Global Bond", "Money Market"].includes(sub);
+  const isHybrid = sub === "Balanced" || sub === "RMF - Mixed";
+  const assetClass: MutualFund["assetClass"] = isDebt ? "Debt" : isHybrid ? "Hybrid" : "Equity";
+  const amc = pickTH(AMCS_TH);
+  const r3 = rTH(isDebt ? 2.5 : 5, isDebt ? 5 : 16);
+  const sharpe = rTH(0.25, 1.75);
+  return {
+    category: "MF",
+    id: `MF-TH-${1000 + i}`,
+    name: `${amc} ${sub} Fund`,
+    amc,
+    subCategory: sub,
+    assetClass,
+    nav: rTH(0.9, 32),
+    aum: Math.round(rTH(50, 12000, 0)),
+    expenseRatio: rTH(0.3, 2.2),
+    returns1y: rTH(isDebt ? 1.5 : -5, isDebt ? 5.5 : 22),
+    returns3y: r3,
+    returns5y: rTH(isDebt ? 2.5 : 5, isDebt ? 5 : 14),
+    ytdReturn: rTH(isDebt ? 0.8 : -3, isDebt ? 4 : 16),
+    sharpe,
+    sortino: +(sharpe * rTH(1.1, 1.6)).toFixed(2),
+    alpha: rTH(-1.5, 4),
+    beta: isDebt ? rTH(0.05, 0.35) : rTH(0.65, 1.15),
+    maxDrawdown: isDebt ? rTH(-4, -0.5) : isHybrid ? rTH(-15, -5) : rTH(-32, -8),
+    risk: isDebt ? "Low-Mod" : isHybrid ? "Moderate" : pickTH(["Mod-High", "High", "Very High"] as RiskLevel[]),
+    rating: Math.round(rTH(2, 5, 0)),
+    minInvestment: pickTH([1000, 5000, 10000, 50000, 100000]),
+    sipMin: pickTH([100, 500, 1000, 2500]),
+    exitLoad: isDebt ? "Nil" : "1% if <90 days",
+    exitLoadDays: isDebt ? 0 : 90,
+    lockInYears: 0,
+    taxation: isDebt ? "Debt" : isHybrid ? "Hybrid" : "Equity",
+    benchmark: isDebt ? "ThaiBMA Government Bond Index" : pickTH(BENCH_TH),
+    fundManager: pickTH(FUND_MGRS_TH),
+    inceptionYear: Math.round(rTH(2005, 2023, 0)),
+  };
+});
+
+const BANKS_TH_PUB = [
+  "Krung Thai Bank", "Government Savings Bank", "Bank for Agriculture (BAAC)"
+];
+const BANKS_TH_PVT = [
+  "Bangkok Bank", "Kasikornbank", "Siam Commercial Bank", "Krungsri (Bank of Ayudhya)", "TMBThanachart (ttb)", "Kiatnakin Phatra Bank"
+];
+const FINCO_TH = [
+  "TISCO Bank", "Land and Houses Bank", "CIMB Thai"
+];
+const FD_ENTRIES_TH: { issuer: string; sub: FixedDeposit["subCategory"]; rating: string }[] = [
+  ...BANKS_TH_PUB.map(b => ({ issuer: b, sub: "Public Bank" as const, rating: "AAA" })),
+  ...BANKS_TH_PVT.map(b => ({ issuer: b, sub: "Private Bank" as const, rating: pickTH(["AAA", "AA+"]) })),
+  ...FINCO_TH.map(b => ({ issuer: b, sub: "NBFC" as const, rating: pickTH(["AA-", "A+"]) })),
+];
+
+const fixedDepositsTH: FixedDeposit[] = FD_ENTRIES_TH.flatMap((e, i) =>
+  TENURES.slice(0, 4 + (i % 3)).map((t, j) => {
+    const base = e.sub === "NBFC" ? 4.0 : e.sub === "Private Bank" ? 3.4 : 3.1;
+    const rate = +(base + (t > 12 ? 0.3 : 0) + randTH() * 0.9).toFixed(2);
+    return {
+      category: "FD",
+      id: `FD-TH-${2000 + i * 10 + j}`,
+      name: `${e.issuer} ${t}M Fixed Deposit`,
+      issuer: e.issuer,
+      subCategory: e.sub,
+      tenureMonths: t,
+      interestRate: rate,
+      seniorRate: +(rate + 0.2).toFixed(2),
+      compounding: pickTH(["Quarterly", "Monthly", "At Maturity"] as FixedDeposit["compounding"][]),
+      minInvestment: pickTH([5000, 10000, 25000, 50000, 100000]),
+      maxInvestment: null,
+      premature: randTH() > 0.2,
+      rating: e.rating,
+      insuredDICGC: true,
+      payout: pickTH(["Cumulative", "Non-Cumulative"] as const),
+    };
+  })
+);
+
+const INSURERS_TH = [
+  "AIA Thailand", "Muang Thai Life", "Thai Life Insurance", "FWD Thailand", "Krungthai-AXA Life", "Allianz Ayudhya", "Bangkok Life Assurance", "Tokio Marine Life Thailand", "Prudential Thailand", "Generali Thailand",
+];
+
+const insuranceTH: Insurance[] = Array.from({ length: 24 }, (_, i) => {
+  const sub = INS_SUB[i % INS_SUB.length];
+  const insurer = pickTH(INSURERS_TH);
+  const isTerm = sub === "Term";
+  const isHealth = sub === "Health";
+  const sa = isTerm ? pickTH([500000, 1000000, 2000000, 5000000]) : isHealth ? pickTH([100000, 250000, 500000, 1000000]) : pickTH([250000, 500000, 1000000, 2500000]);
+  const premium = isTerm ? Math.round(sa * rTH(0.001, 0.0025)) : isHealth ? Math.round(sa * rTH(0.02, 0.05)) : Math.round(sa * rTH(0.04, 0.11));
+  return {
+    category: "INS",
+    id: `IN-TH-${3000 + i}`,
+    name: `${insurer} ${sub} ${isTerm ? "Protect" : isHealth ? "Care" : "Plus"}`,
+    insurer,
+    subCategory: sub,
+    sumAssured: sa,
+    premiumAnnual: premium,
+    policyTermYears: isTerm ? pickTH([15, 20, 25, 30]) : sub === "Annuity" ? pickTH([10, 15, 20]) : pickTH([10, 15, 20]),
+    ppt: isTerm ? pickTH([5, 10, 15, 20]) : pickTH([3, 5, 7, 10]),
+    claimSettlement: rTH(90, 99),
+    solvencyRatio: rTH(1.6, 2.8),
+    irr: ["Endowment", "ULIP", "Annuity", "Child"].includes(sub) ? rTH(2.5, 5.5) : undefined,
+    taxBenefit: "Premium deductible up to THB 100,000 (Thai Revenue Department)",
+    riders: pickTH([["Critical Illness"], ["Accidental Death"], ["Critical Illness", "Waiver of Premium"], ["Accidental Death", "Critical Illness"]]),
+    rating: Math.round(rTH(3, 5, 0)),
+  };
+});
+
+const PMS_HOUSES_TH = [
+  "KBank Private Banking", "SCB Private Banking", "Krungsri Private Wealth", "Bangkok Bank Private Wealth", "Phatra Wealth Management", "UOB Privilege Banking Thailand", "Kasikorn Securities PWM", "Bualuang Securities PWM", "InnovestX Private Wealth", "Maybank Securities Thailand",
+];
+const PMS_STRATEGIES_TH: PMS["strategy"][] = [
+  "Multi Cap", "Large Cap", "Mid & Small Cap", "Small Cap", "Thematic",
+  "Sector - Banking & Financials", "Sector - Pharma", "Contra / Value", "Debt", "Hybrid",
+];
+const PMS_STRUCT_TH: PMS["structure"][] = ["Discretionary", "Discretionary", "Discretionary", "Non-Discretionary", "Advisory"];
+
+const pmsSchemesTH: PMS[] = Array.from({ length: 14 }, (_, i) => {
+  const strategy = PMS_STRATEGIES_TH[i % PMS_STRATEGIES_TH.length];
+  const isDebt = strategy === "Debt";
+  const isHybrid = strategy === "Hybrid";
+  const house = PMS_HOUSES_TH[i % PMS_HOUSES_TH.length];
+  const r3 = rTH(isDebt ? 2.5 : 4, isDebt ? 5 : 14);
+  return {
+    category: "PMS",
+    id: `PM-TH-${4000 + i}`,
+    name: `${house} ${strategy} Portfolio`,
+    manager: house,
+    structure: PMS_STRUCT_TH[i % PMS_STRUCT_TH.length],
+    strategy,
+    benchmark: isDebt ? "FTSE ST All-Share" : "Straits Times Index",
+    aum: Math.round(rTH(5, 500, 0)),
+    minInvestment: 1000000,
+    returns1y: rTH(isDebt ? 1.5 : -4, isDebt ? 5 : 18),
+    returns3y: r3,
+    returns5y: rTH(isDebt ? 2.5 : 5, isDebt ? 5 : 13),
+    alpha: rTH(-1.5, 4),
+    sharpe: rTH(0.2, 1.6),
+    beta: isDebt ? rTH(0.05, 0.35) : rTH(0.65, 1.15),
+    maxDrawdown: isDebt ? rTH(-4, -0.5) : isHybrid ? rTH(-15, -5) : rTH(-30, -8),
+    fixedFee: rTH(0.5, 2.0),
+    performanceFee: `${pickTH([15, 20, 20, 20])}% over ${pickTH([6, 8, 10])}% hurdle`,
+    exitLoad: " negotiable; typically 1% if <12M",
+    inception: `${2008 + (i % 16)}`,
+    risk: isDebt ? "Low-Mod" : isHybrid ? "Moderate" : pickTH(["Mod-High", "High", "Very High"] as RiskLevel[]),
+    rating: Math.round(rTH(3, 5, 0)),
+  };
+});
+
+const AIF_MGRS_TH = [
+  "Siam Commercial PE", "KBank Beacon VC", "Krungsri Finnovate", "Bualuang Ventures", "Thai Private Equity Fund", "Kiatnakin Phatra PE", "Sansiri Ventures", "Gulf Infrastructure Fund", "Digital Ventures", "PTT Expresso", "SCB 10X", "Thanachart Capital Partners",
+];
+const AIF_SUB_TH: AIF["subStrategy"][] = [
+  "Venture Capital", "SME Fund", "Infrastructure", "Private Equity", "Real Estate",
+  "Private Credit / Debt", "Distressed / Special Sit.", "Long-Short Hedge", "Long-Only Equity",
+];
+
+const aifSchemesTH: AIF[] = Array.from({ length: 12 }, (_, i) => {
+  const subStrategy = AIF_SUB_TH[i % AIF_SUB_TH.length];
+  const isDebt = subStrategy === "Private Credit / Debt" || subStrategy === "Distressed / Special Sit.";
+  const isHedge = subStrategy === "Long-Short Hedge";
+  const isReal = subStrategy === "Real Estate" || subStrategy === "Infrastructure";
+  const manager = AIF_MGRS_TH[i % AIF_MGRS_TH.length];
+  const corpus = Math.round(rTH(50, 800, 0));
+  const sebiCategory: AIF["sebiCategory"] = isDebt || isReal ? "Category II" : isHedge ? "Category III" : "Category I";
+  return {
+    category: "AIF",
+    id: `AI-TH-${5000 + i}`,
+    name: `${manager} ${subStrategy} Fund`,
+    manager,
+    sebiCategory,
+    subStrategy,
+    structure: sebiCategory === "Category III" && isHedge ? pickTH(["Open-Ended", "Close-Ended"] as const) : "Close-Ended",
+    vintage: 2015 + Math.floor(randTH() * 9),
+    corpusTarget: corpus,
+    commitments: Math.round(corpus * rTH(0.4, 1.0)),
+    minInvestment: 250000,
+    tenureYears: sebiCategory === "Category III" ? pickTH([3, 5, 7]) : pickTH([7, 8, 10, 12]),
+    drawdownStatus: Math.round(rTH(15, 100, 0)),
+    targetIRR: rTH(isDebt ? 10 : 15, isDebt ? 14 : 28),
+    netIRR: rTH(isDebt ? 7 : -3, isDebt ? 12 : 30),
+    moic: rTH(0.9, 3.2),
+    hurdleRate: rTH(7, 10),
+    carry: pickTH([15, 20, 20, 20]),
+    managementFee: rTH(1.0, 2.5),
+    domicile: "Thailand - Onshore",
+    risk: isDebt ? "Mod-High" : isHedge ? "High" : "Very High",
+    rating: Math.round(rTH(3, 5, 0)),
+  };
+});
+
+const STOCKS_SEED_TH: { ticker: string; name: string; sector: string; cap: EquityStock["marketCap"]; price: number }[] = [
+  { ticker: "PTT.BK", name: "PTT", sector: "Energy", cap: "Large Cap", price: 33.5 },
+  { ticker: "AOT.BK", name: "Airports of Thailand", sector: "Transport", cap: "Large Cap", price: 61.0 },
+  { ticker: "CPALL.BK", name: "CP ALL", sector: "Consumer Staples", cap: "Large Cap", price: 58.25 },
+  { ticker: "ADVANC.BK", name: "Advanced Info Service", sector: "Telecommunications", cap: "Large Cap", price: 285 },
+  { ticker: "GULF.BK", name: "Gulf Energy Development", sector: "Utilities", cap: "Large Cap", price: 48.5 },
+  { ticker: "KBANK.BK", name: "Kasikornbank", sector: "Banking", cap: "Large Cap", price: 152 },
+  { ticker: "SCB.BK", name: "SCB X", sector: "Banking", cap: "Large Cap", price: 118 },
+  { ticker: "BBL.BK", name: "Bangkok Bank", sector: "Banking", cap: "Large Cap", price: 148 },
+  { ticker: "KTB.BK", name: "Krung Thai Bank", sector: "Banking", cap: "Large Cap", price: 21.4 },
+  { ticker: "BDMS.BK", name: "Bangkok Dusit Medical Services", sector: "Healthcare", cap: "Large Cap", price: 26.5 },
+  { ticker: "PTTEP.BK", name: "PTT Exploration & Production", sector: "Energy", cap: "Large Cap", price: 132 },
+  { ticker: "DELTA.BK", name: "Delta Electronics Thailand", sector: "Technology", cap: "Large Cap", price: 118 },
+  { ticker: "CPN.BK", name: "Central Pattana", sector: "Real Estate", cap: "Large Cap", price: 58.5 },
+  { ticker: "SCC.BK", name: "Siam Cement", sector: "Materials", cap: "Large Cap", price: 215 },
+  { ticker: "MINT.BK", name: "Minor International", sector: "Hospitality", cap: "Large Cap", price: 27.75 },
+  { ticker: "BH.BK", name: "Bumrungrad Hospital", sector: "Healthcare", cap: "Large Cap", price: 205 },
+  { ticker: "TRUE.BK", name: "True Corporation", sector: "Telecommunications", cap: "Large Cap", price: 11.2 },
+  { ticker: "CRC.BK", name: "Central Retail", sector: "Consumer Discretionary", cap: "Mid Cap", price: 30.5 },
+  { ticker: "IVL.BK", name: "Indorama Ventures", sector: "Materials", cap: "Mid Cap", price: 23.4 },
+  { ticker: "TISCO.BK", name: "TISCO Financial", sector: "Financial Services", cap: "Mid Cap", price: 99.5 },
+  { ticker: "LH.BK", name: "Land and Houses", sector: "Real Estate", cap: "Mid Cap", price: 6.1 },
+  { ticker: "OSP.BK", name: "Osotspa", sector: "Consumer Staples", cap: "Mid Cap", price: 21.8 },
+  { ticker: "HMPRO.BK", name: "Home Product Center", sector: "Consumer Discretionary", cap: "Mid Cap", price: 9.6 },
+  { ticker: "BEM.BK", name: "Bangkok Expressway and Metro", sector: "Transport", cap: "Mid Cap", price: 7.8 },
+  { ticker: "CPNREIT.BK", name: "CPN Retail Growth REIT", sector: "Real Estate", cap: "Mid Cap", price: 11.9 },
+  { ticker: "WHART.BK", name: "WHA Premium Growth REIT", sector: "Real Estate", cap: "Mid Cap", price: 10.4 },
+  { ticker: "TFFIF.BK", name: "Thailand Future Fund", sector: "Infrastructure", cap: "Mid Cap", price: 7.2 },
+  { ticker: "TDEX.BK", name: "ThaiDEX SET50 ETF", sector: "ETF", cap: "Large Cap", price: 9.4 },
+  { ticker: "1DIV.BK", name: "ThaiDEX SET High Dividend ETF", sector: "ETF", cap: "Mid Cap", price: 11.6 },
+  { ticker: "JMART.BK", name: "Jaymart Group", sector: "Consumer Discretionary", cap: "Small Cap", price: 12.2 },
+];
+
+const equityStocksTH: EquityStock[] = STOCKS_SEED_TH.map((s, i) => {
+  const pe = rTH(8, 28);
+  const pb = +(pe * rTH(0.08, 0.45)).toFixed(2);
+  const dy = rTH(0.0, 6.5);
+  return {
+    category: "EQ",
+    id: `EQ-TH-${6000 + i}`,
+    ticker: s.ticker,
+    name: s.name,
+    sector: s.sector,
+    marketCap: s.cap,
+    price: s.price,
+    pe,
+    pb,
+    dividendYield: dy,
+    roe: rTH(6, 22),
+    beta: rTH(0.55, 1.35),
+    cagr3y: rTH(-3, 22),
+    cagr5y: rTH(0, 18),
+    expectedReturn: rTH(5, 16),
+    risk: s.cap === "Large Cap" ? (dy > 4.5 ? "Low-Mod" : "Moderate") : s.cap === "Mid Cap" ? "Mod-High" : "High",
+  };
+});
+
+const BOND_SEED_TH: { issuer: string; type: Bond["bondType"]; rating: string; coupon: number; tenor: number; taxable: boolean }[] = [
+  // Government / Bank of Thailand
+  { issuer: "Bank of Thailand Bill 6M", type: "G-Sec", rating: "Sovereign", coupon: 2.15, tenor: 1, taxable: true },
+  { issuer: "Bank of Thailand Bond 2Y", type: "G-Sec", rating: "Sovereign", coupon: 2.2, tenor: 2, taxable: true },
+  { issuer: "Thai Government Bond LB29", type: "G-Sec", rating: "Sovereign", coupon: 2.4, tenor: 5, taxable: true },
+  { issuer: "Thai Government Bond LB34", type: "G-Sec", rating: "Sovereign", coupon: 2.65, tenor: 10, taxable: true },
+  { issuer: "Thai Government Bond LB54", type: "G-Sec", rating: "Sovereign", coupon: 3.2, tenor: 30, taxable: true },
+  { issuer: "Thai Savings Bond (Retail)", type: "G-Sec", rating: "Sovereign", coupon: 2.7, tenor: 5, taxable: true },
+  // State enterprises
+  { issuer: "EGAT", type: "PSU Bond", rating: "AAA", coupon: 2.85, tenor: 7, taxable: true },
+  { issuer: "PTT", type: "PSU Bond", rating: "AAA", coupon: 3.1, tenor: 10, taxable: true },
+  { issuer: "State Railway of Thailand", type: "PSU Bond", rating: "AAA", coupon: 2.95, tenor: 10, taxable: true },
+  // Corporates (TRIS / Fitch Thailand ratings)
+  { issuer: "Siam Cement", type: "Corporate Bond", rating: "A", coupon: 3.4, tenor: 4, taxable: true },
+  { issuer: "CP ALL", type: "Corporate Bond", rating: "A+", coupon: 3.6, tenor: 5, taxable: true },
+  { issuer: "Gulf Energy Development", type: "Corporate Bond", rating: "A", coupon: 3.85, tenor: 7, taxable: true },
+  { issuer: "Central Pattana", type: "Corporate Bond", rating: "AA", coupon: 3.25, tenor: 5, taxable: true },
+  { issuer: "Bangkok Dusit Medical Services", type: "Corporate Bond", rating: "AA", coupon: 3.15, tenor: 5, taxable: true },
+  { issuer: "True Corporation", type: "Corporate Bond", rating: "BBB+", coupon: 4.6, tenor: 3, taxable: true },
+  { issuer: "Minor International", type: "Corporate Bond", rating: "A", coupon: 3.75, tenor: 5, taxable: true },
+  { issuer: "Sansiri", type: "Corporate Bond", rating: "BBB", coupon: 5.2, tenor: 3, taxable: true },
+  // Bank subordinated / perpetual
+  { issuer: "Kasikornbank AT1 Perpetual", type: "Perpetual / AT1", rating: "A-", coupon: 4.85, tenor: 5, taxable: true },
+  { issuer: "SCB Tier 2 Sub Debt", type: "Perpetual / AT1", rating: "AA-", coupon: 4.25, tenor: 10, taxable: true },
+];
+
+const bondsTH: Bond[] = BOND_SEED_TH.map((b, i) => ({
+  category: "BOND",
+  id: `BD-TH-${7000 + i}`,
+  name: `${b.issuer} ${b.coupon}% ${b.tenor}Y`,
+  issuer: b.issuer,
+  bondType: b.type,
+  rating: b.rating,
+  couponRate: b.coupon,
+  ytm: +(b.coupon + rTH(-0.3, 0.6)).toFixed(2),
+  residualTenorYears: b.tenor,
+  faceValue: 1000,
+  minInvestment: b.type === "G-Sec" ? 1000 : 250000,
+  payout: b.type === "Zero Coupon" ? "Cumulative" : "Semi-Annual",
+  taxable: b.taxable,
+  risk: b.rating === "Sovereign" ? "Low" : b.type === "Perpetual / AT1" ? "Mod-High" : b.rating.startsWith("AA") ? "Low-Mod" : b.rating.startsWith("A") ? "Moderate" : "Mod-High",
+}));
+
+
 // =====================================================================
 // ================ REGION-AWARE PROXY EXPORTS =========================
 // =====================================================================
@@ -1717,6 +2032,15 @@ const DATA_SETS: Record<Region, {
     aifSchemes: aifSchemesSG,
     equityStocks: equityStocksSG,
     bonds: bondsSG,
+  },
+  TH: {
+    mutualFunds: mutualFundsTH,
+    fixedDeposits: fixedDepositsTH,
+    insurance: insuranceTH,
+    pmsSchemes: pmsSchemesTH,
+    aifSchemes: aifSchemesTH,
+    equityStocks: equityStocksTH,
+    bonds: bondsTH,
   },
 };
 

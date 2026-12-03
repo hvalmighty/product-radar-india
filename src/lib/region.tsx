@@ -1,6 +1,6 @@
 import { useSyncExternalStore, useCallback, type ReactNode } from "react";
 
-export type Region = "IN" | "AE" | "PH" | "SG";
+export type Region = "IN" | "AE" | "PH" | "SG" | "TH";
 
 export const REGION_META: Record<Region, {
   code: Region;
@@ -32,10 +32,15 @@ export const REGION_META: Record<Region, {
     currency: "SGD", symbol: "S$", locale: "en-SG",
     bigUnits: [{ name: "B", value: 1e9 }, { name: "M", value: 1e6 }, { name: "K", value: 1e3 }],
   },
+  TH: {
+    code: "TH", label: "Thailand", flag: "🇹🇭",
+    currency: "THB", symbol: "฿", locale: "en-TH",
+    bigUnits: [{ name: "B", value: 1e9 }, { name: "M", value: 1e6 }, { name: "K", value: 1e3 }],
+  },
 };
 
 /** Scale factor that converts mock-data AUM/corpus units to base currency.
- * India arrays store crore (1e7); UAE, Philippines and Singapore arrays store millions (1e6). */
+ * India arrays store crore (1e7); UAE, Philippines and Singapore and Thailand arrays store millions (1e6). */
 export function aumScale(): number {
   return _region === "IN" ? 1e7 : 1e6;
 }
@@ -47,7 +52,7 @@ let _region: Region = "IN";
 if (typeof window !== "undefined") {
   try {
     const saved = window.localStorage.getItem(STORAGE_KEY);
-    if (saved === "IN" || saved === "AE" || saved === "PH" || saved === "SG") _region = saved;
+    if (saved === "IN" || saved === "AE" || saved === "PH" || saved === "SG" || saved === "TH") _region = saved;
   } catch { /* noop */ }
 }
 

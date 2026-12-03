@@ -651,6 +651,127 @@ const SG_CONFIG: RegionConfig = {
   ],
 };
 
+// ===== THAILAND =====
+const TH_MF: RegionConfig["mfUnderlyings"] = {
+  "K-SET50 Index Fund": [
+    { issuer: "PTT", sector: "Energy", weight: 9.8 },
+    { issuer: "Advanced Info Service", sector: "Telecom", weight: 8.4 },
+    { issuer: "Delta Electronics Thailand", sector: "Technology", weight: 7.9 },
+    { issuer: "CP ALL", sector: "Consumer Staples", weight: 6.2 },
+    { issuer: "Gulf Energy Development", sector: "Utilities", weight: 5.8 },
+    { issuer: "Kasikornbank", sector: "Financials", weight: 5.1 },
+    { issuer: "Others", sector: "Mixed", weight: 56.8 },
+  ],
+  "KFLTFDIV Thai ESG Fund": [
+    { issuer: "Advanced Info Service", sector: "Telecom", weight: 9.2 },
+    { issuer: "Bangkok Dusit Medical Services", sector: "Healthcare", weight: 7.4 },
+    { issuer: "Central Pattana", sector: "Real Estate", weight: 6.1 },
+    { issuer: "Kasikornbank", sector: "Financials", weight: 5.6 },
+    { issuer: "Others", sector: "Mixed", weight: 71.7 },
+  ],
+  "SCBAM Global Equity (SCBGEQ)": [
+    { issuer: "Microsoft", sector: "Technology", weight: 7.4 },
+    { issuer: "Apple", sector: "Technology", weight: 6.8 },
+    { issuer: "NVIDIA", sector: "Technology", weight: 5.2 },
+    { issuer: "Amazon", sector: "Consumer Discretionary", weight: 3.9 },
+    { issuer: "Others", sector: "Mixed", weight: 76.7 },
+  ],
+  "K-Fixed Income Fund": [
+    { issuer: "Thai Government", sector: "Sovereign", weight: 38.5 },
+    { issuer: "Bank of Thailand", sector: "Sovereign", weight: 21.4 },
+    { issuer: "EGAT", sector: "State Enterprise", weight: 9.6 },
+    { issuer: "CP ALL", sector: "Consumer Staples", weight: 6.2 },
+    { issuer: "Others", sector: "Mixed", weight: 24.3 },
+  ],
+  "Krungsri Money Market Fund": [
+    { issuer: "Bank of Thailand", sector: "Sovereign", weight: 46.2 },
+    { issuer: "Bangkok Bank", sector: "Banking", weight: 18.4 },
+    { issuer: "Krung Thai Bank", sector: "Banking", weight: 15.1 },
+    { issuer: "Others", sector: "Mixed", weight: 20.3 },
+  ],
+};
+
+const eqH = (security: string, sector: string, value: number) => ({ security, issuer: security, product: "Equity", assetClass: "Equity", sector, liquidity: "T+2", value, fee: 0 });
+const bdH = (security: string, issuer: string, sector: string, value: number) => ({ security, issuer, product: "Bond", assetClass: "Fixed Income", sector, liquidity: "T+3", value, fee: 0 });
+
+const TH_CONFIG: RegionConfig = {
+  rmInfo: [
+    { rm: "Pimchanok Srisuk", region: "Silom / Sathorn" },
+    { rm: "Thanawat Boonmee", region: "Sukhumvit" },
+    { rm: "Kanokwan Rattanakul", region: "Chiang Mai / North" },
+    { rm: "Nattapong Siriwan", region: "Phuket / South" },
+    { rm: "Supaporn Tangsiri", region: "Eastern Seaboard" },
+    { rm: "Wichai Jirasak", region: "Silom / Sathorn" },
+    { rm: "Arisa Lertpanya", region: "Sukhumvit" },
+  ],
+  geoRegions: ["Silom / Sathorn", "Sukhumvit", "Chiang Mai / North", "Phuket / South", "Eastern Seaboard"],
+  regionWeight: { "Silom / Sathorn": 0.38, "Sukhumvit": 0.30, "Chiang Mai / North": 0.11, "Phuket / South": 0.12, "Eastern Seaboard": 0.09 },
+  products: ["Mutual Funds (incl. SSF/RMF)", "Private Fund", "Private Equity", "Direct Equities (SET)", "Thai Govt Bonds", "Cash / Deposits", "Property Funds & REITs", "Insurance (Unit-Linked)"],
+  productWeight: {
+    "Mutual Funds (incl. SSF/RMF)": 0.32, "Private Fund": 0.16, "Private Equity": 0.08, "Direct Equities (SET)": 0.18,
+    "Thai Govt Bonds": 0.12, "Cash / Deposits": 0.07, "Property Funds & REITs": 0.04, "Insurance (Unit-Linked)": 0.03,
+  },
+  productMargin: {
+    "Mutual Funds (incl. SSF/RMF)": 0.95, "Private Fund": 1.60, "Private Equity": 2.10, "Direct Equities (SET)": 0.80,
+    "Thai Govt Bonds": 0.40, "Cash / Deposits": 0.30, "Property Funds & REITs": 0.70, "Insurance (Unit-Linked)": 2.10,
+  },
+  totalAumBase: 285_000, // THB M
+  mfUnderlyings: TH_MF,
+  quickFilters: ["PTT", "Kasikornbank", "CP ALL", "Advanced Info Service", "Gulf Energy Development", "REITs"],
+  buildClientPortfolios: () => [
+    {
+      id: "TH001", client: "Chirathivat Family Office", segment: "UHNI", rm: "Pimchanok Srisuk",
+      benchmark: "SET Index TRI", ytdReturn: 4.8, benchmarkReturn: 3.2, aum: 2450,
+      ipsEquity: 50, ipsFI: 30, ipsAlt: 15, ipsCash: 5,
+      holdings: [
+        mkMfH("K-SET50 Index Fund", "Kasikorn AM", 380, TH_MF),
+        mkMfH("SCBAM Global Equity (SCBGEQ)", "SCB AM", 290, TH_MF),
+        mkBondMfH("K-Fixed Income Fund", "Kasikorn AM", 320, TH_MF),
+        eqH("PTT", "Energy", 260), eqH("CP ALL", "Consumer Staples", 210), eqH("Kasikornbank", "Financials", 180),
+        bdH("Thai Government Bond LB34", "Thai Government", "Sovereign", 410),
+        { security: "Siam Commercial PE Fund II", issuer: "Siam Commercial PE", amc: "SCB", product: "AIF", assetClass: "Alternates", sector: "Private Equity", liquidity: "Locked", value: 300, fee: 2.0 },
+        { security: "THB Cash Sweep", issuer: "Kasikornbank", product: "Cash", assetClass: "Cash", sector: "Cash", liquidity: "T+1", value: 100, fee: 0 },
+      ],
+    },
+    {
+      id: "TH002", client: "Sirivadhana Family Office", segment: "UHNI", rm: "Thanawat Boonmee",
+      benchmark: "SET50 Index TRI", ytdReturn: 6.9, benchmarkReturn: 3.8, aum: 1980,
+      ipsEquity: 55, ipsFI: 25, ipsAlt: 15, ipsCash: 5,
+      holdings: [
+        mkMfH("K-SET50 Index Fund", "Kasikorn AM", 300, TH_MF),
+        mkMfH("KFLTFDIV Thai ESG Fund", "Kasikorn AM", 150, TH_MF),
+        eqH("Gulf Energy Development", "Utilities", 260), eqH("Advanced Info Service", "Telecom", 220), eqH("Delta Electronics Thailand", "Technology", 180),
+        bdH("Thai Government Bond LB54", "Thai Government", "Sovereign", 320),
+        bdH("CP ALL 3.6% 2030", "CP ALL", "Consumer Staples", 180),
+        { security: "WHA Premium Growth REIT", issuer: "WHA", product: "Equity", assetClass: "Equity", sector: "REIT", liquidity: "T+2", value: 90, fee: 0 },
+        { security: "Kiatnakin Phatra Private Credit I", issuer: "Kiatnakin Phatra PE", amc: "KKP", product: "AIF", assetClass: "Alternates", sector: "Private Credit", liquidity: "Locked", value: 280, fee: 1.8 },
+      ],
+    },
+    {
+      id: "TH003", client: "Ploy Chirathivat", segment: "HNI", rm: "Kanokwan Rattanakul",
+      benchmark: "MSCI AC World", ytdReturn: 7.4, benchmarkReturn: 9.1, aum: 165,
+      ipsEquity: 60, ipsFI: 30, ipsAlt: 0, ipsCash: 10,
+      holdings: [
+        mkMfH("SCBAM Global Equity (SCBGEQ)", "SCB AM", 48, TH_MF),
+        mkBondMfH("Krungsri Money Market Fund", "Krungsri AM", 30, TH_MF),
+        eqH("Bangkok Dusit Medical Services", "Healthcare", 28), eqH("Delta Electronics Thailand", "Technology", 35),
+        bdH("Thai Savings Bond 2030", "Thai Government", "Sovereign", 24),
+      ],
+    },
+    {
+      id: "TH004", client: "Krit Wongsawat", segment: "Affluent", rm: "Nattapong Siriwan",
+      benchmark: "SET Index TRI", ytdReturn: 2.6, benchmarkReturn: 3.2, aum: 22,
+      ipsEquity: 55, ipsFI: 35, ipsAlt: 0, ipsCash: 10,
+      holdings: [
+        mkMfH("K-SET50 Index Fund", "Kasikorn AM", 6, TH_MF),
+        mkBondMfH("K-Fixed Income Fund", "Kasikorn AM", 5, TH_MF),
+        eqH("Kasikornbank", "Financials", 4), eqH("CP ALL", "Consumer Staples", 3),
+        bdH("Thai Government Bond LB29", "Thai Government", "Sovereign", 4),
+      ],
+    },
+  ],
+};
+
 // ----------------------------------------------------------------------------
 // Build derived data (facts + flat/lookthrough holdings) per region
 // ----------------------------------------------------------------------------
@@ -753,6 +874,7 @@ const DATASETS: Record<Region, DataSet> = {
   AE: buildDataset(909090, AE_CONFIG),
   PH: buildDataset(717171, PH_CONFIG),
   SG: buildDataset(565656, SG_CONFIG),
+  TH: buildDataset(646464, TH_CONFIG),
 };
 
 function ds(): DataSet { return DATASETS[getCurrentRegion()]; }

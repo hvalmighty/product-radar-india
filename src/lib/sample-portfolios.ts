@@ -770,6 +770,95 @@ function buildPortfoliosSG(): SavedPortfolio[] {
 }
 
 // ============================================================================
+// THAILAND portfolios (THB, SET securities, Thai govt bonds, SSF/RMF)
+// ============================================================================
+const mkThEquity: Mk = (name, value, opts) => ({
+  isin: isin("TH0"), name, type: "Equity",
+  quantity: Math.round(value / 50), price: 50, value,
+  source: "SET", productCategory: "Direct Equity", ...opts,
+});
+const mkThBond: Mk = (name, value, opts) => ({
+  isin: isin("TH0"), name, type: "Bond",
+  quantity: Math.round(value / 1000), price: 1000, value,
+  source: "ThaiBMA", productCategory: "Direct Debt", ...opts,
+});
+const mkThMfEquity: Mk = (name, value, opts) => ({
+  isin: isin("TH0"), name, type: "Mutual Fund",
+  quantity: Math.round(value / 10), price: 10, value,
+  source: "SET", productCategory: "Mutual Fund - Equity", ...opts,
+});
+const mkThMfDebt: Mk = (name, value, opts) => ({
+  isin: isin("TH0"), name, type: "Mutual Fund",
+  quantity: Math.round(value / 10), price: 10, value,
+  source: "SET", productCategory: "Mutual Fund - Debt", ...opts,
+});
+const mkThReit: Mk = (name, value, opts) => ({
+  isin: isin("TH0"), name, type: "Equity",
+  quantity: Math.round(value / 10), price: 10, value,
+  source: "SET", productCategory: "REIT", ...opts,
+});
+const mkThRe: Mk = (name, value, opts) => ({
+  isin: isin("TH0"), name: `${name} Real Estate`, type: "Other",
+  quantity: 1, price: value, value,
+  source: "SET", productCategory: "Real Estate", ...opts,
+});
+
+function buildPortfoliosTH(): SavedPortfolio[] {
+  const now = Date.now();
+  const th = (investor: string, id: string, holdings: Holding[]) =>
+    pkg(investor, id, holdings, { source: "TSD Custodian", asOf: "31-May-2026" });
+  const list: Array<Omit<SavedPortfolio, "savedAt" | "isSample">> = [
+    {
+      id: "sample-th-chirathivat-somchai", name: "Somchai Chirathivat — Patriarch", family: "Chirathivat Family",
+      data: th("Somchai Chirathivat", "3101700123451", [
+        mkThEquity("PTT", 18_000_000), mkThEquity("CP ALL", 14_500_000), mkThEquity("Kasikornbank", 12_000_000),
+        mkThEquity("Airports of Thailand", 9_500_000), mkThEquity("Central Pattana", 8_000_000),
+        mkThMfEquity("K-SET50 Index Fund", 15_000_000), mkThMfEquity("SCBAM Global Equity (SCBGEQ)", 11_000_000),
+        mkThMfEquity("KFLTFDIV Thai ESG Fund", 6_000_000), mkThMfDebt("K-Fixed Income Fund", 12_000_000),
+        mkThBond("Thai Government Bond LB34 2.65%", 20_000_000), mkThBond("EGAT 2.85% 2031", 10_000_000),
+        mkThReit("CPN Retail Growth REIT", 5_000_000), mkThRe("Sukhumvit Commercial Building", 85_000_000),
+      ]),
+    },
+    {
+      id: "sample-th-chirathivat-ploy", name: "Ploy Chirathivat", family: "Chirathivat Family",
+      data: th("Ploy Chirathivat", "1101700234562", [
+        mkThEquity("Delta Electronics Thailand", 3_500_000), mkThEquity("Bangkok Dusit Medical Services", 2_800_000),
+        mkThMfEquity("SCBAM SSF Thai Equity", 2_000_000), mkThMfEquity("KKP US Equity RMF", 2_500_000),
+        mkThMfDebt("Krungsri Money Market Fund", 3_000_000), mkThBond("Thai Savings Bond 2.7% 2030", 2_000_000),
+      ]),
+    },
+    {
+      id: "sample-th-sirivadhana-anan", name: "Anan Sirivadhana — Family Office", family: "Sirivadhana Family Office",
+      data: th("Anan Sirivadhana", "3100500345673", [
+        mkThEquity("Gulf Energy Development", 22_000_000), mkThEquity("Advanced Info Service", 16_000_000),
+        mkThEquity("SCB X", 12_000_000), mkThEquity("Siam Cement", 9_000_000), mkThEquity("Minor International", 6_500_000),
+        mkThMfEquity("K-SET50 Index Fund", 14_000_000), mkThMfEquity("Principal Vietnam Equity", 6_000_000),
+        mkThMfDebt("K-Fixed Income Fund", 10_000_000), mkThBond("Thai Government Bond LB54 3.2%", 25_000_000),
+        mkThBond("CP ALL 3.6% 2030 A+", 12_000_000), mkThBond("Kasikornbank AT1 4.85% Perp", 8_000_000),
+        mkThReit("WHA Premium Growth REIT", 6_000_000), mkThRe("Phuket Beachfront Villa", 60_000_000),
+      ]),
+    },
+    {
+      id: "sample-th-sirivadhana-nida", name: "Nida Sirivadhana", family: "Sirivadhana Family Office",
+      data: th("Nida Sirivadhana", "1100500456784", [
+        mkThEquity("Bumrungrad Hospital", 2_500_000), mkThMfEquity("SCBAM Global Equity (SCBGEQ)", 3_000_000),
+        mkThMfEquity("KFLTFDIV Thai ESG Fund", 1_500_000), mkThMfDebt("Krungsri Money Market Fund", 2_500_000),
+      ]),
+    },
+    {
+      id: "sample-th-wongsawat-krit", name: "Krit Wongsawat — Professional", family: "Wongsawat Family",
+      data: th("Krit Wongsawat", "1103700567895", [
+        mkThEquity("Kasikornbank", 2_000_000), mkThEquity("CP ALL", 1_500_000),
+        mkThMfEquity("K-SET50 Index Fund", 2_500_000), mkThMfEquity("SCBAM SSF Thai Equity", 1_800_000),
+        mkThMfEquity("KKP US Equity RMF", 1_500_000), mkThMfDebt("K-Fixed Income Fund", 2_000_000),
+        mkThBond("Thai Government Bond LB29 2.4%", 2_500_000), mkThRe("Bangkok Riverside Condo", 9_000_000),
+      ]),
+    },
+  ];
+  return list.map(p => ({ ...p, savedAt: now, isSample: true }));
+}
+
+// ============================================================================
 // Region-keyed registries
 // ============================================================================
 export const SAMPLE_PORTFOLIOS_BY_REGION: Record<Region, SavedPortfolio[]> = {
@@ -777,6 +866,7 @@ export const SAMPLE_PORTFOLIOS_BY_REGION: Record<Region, SavedPortfolio[]> = {
   AE: buildPortfoliosAE(),
   PH: buildPortfoliosPH(),
   SG: buildPortfoliosSG(),
+  TH: buildPortfoliosTH(),
 };
 
 export const SAMPLE_FAMILIES_BY_REGION: Record<Region, { name: string; portfolioIds: string[] }[]> = {
@@ -797,6 +887,10 @@ export const SAMPLE_FAMILIES_BY_REGION: Record<Region, { name: string; portfolio
   SG: [
     { name: "Lee Family", portfolioIds: ["sample-sg-lee-wei", "sample-sg-lee-sarah"] },
     { name: "Tan Family Office", portfolioIds: ["sample-sg-tan-marcus", "sample-sg-tan-chloe"] },
+  ],
+  TH: [
+    { name: "Chirathivat Family", portfolioIds: ["sample-th-chirathivat-somchai", "sample-th-chirathivat-ploy"] },
+    { name: "Sirivadhana Family Office", portfolioIds: ["sample-th-sirivadhana-anan", "sample-th-sirivadhana-nida"] },
   ],
 };
 

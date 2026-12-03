@@ -116,6 +116,23 @@ export const TAX_RULES: Record<Region, TaxRules> = {
       "Foreign-sourced income remitted into Singapore may be taxable for certain entities.",
     ],
   },
+  TH: {
+    label: "Thailand · Revenue Department",
+    equityLongTermDays: 365,
+    debtLongTermDays: 365,
+    equitySTCGRate: 0,
+    equityLTCGRate: 0,
+    debtSTCGRate: 15,
+    debtLTCGRate: 15,
+    ltcgExemption: 0,
+    notes: [
+      "Individuals pay no tax on gains from selling SET/mai-listed shares or Thai mutual fund units.",
+      "Bond capital gains and interest are subject to 15% withholding tax (or progressive income tax).",
+      "Dividends from Thai companies: 10% final withholding tax, or claim dividend tax credit.",
+      "SSF, RMF and Thai ESG units must meet holding-period rules to keep their tax deductions.",
+      "Foreign income remitted into Thailand from 2024 onward may be assessable.",
+    ],
+  },
 };
 
 function hash(seed: string): number {

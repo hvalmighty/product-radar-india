@@ -303,6 +303,30 @@ const SG_SECTORS: { yahoo: string; label: string }[] = [
   { yahoo: "C38U.SI", label: "CapitaLand Integrated" },
   { yahoo: "A17U.SI", label: "Ascendas REIT" },
 ];
+const TH_INDICES: { yahoo: string; label: string }[] = [
+  { yahoo: "^SET.BK", label: "SET Index" },
+  { yahoo: "^SET50.BK", label: "SET50" },
+];
+const TH_SECTORS: { yahoo: string; label: string }[] = [
+  { yahoo: "PTT.BK", label: "PTT" },
+  { yahoo: "KBANK.BK", label: "Kasikornbank" },
+  { yahoo: "CPALL.BK", label: "CP ALL" },
+  { yahoo: "ADVANC.BK", label: "Advanced Info Service" },
+  { yahoo: "AOT.BK", label: "Airports of Thailand" },
+  { yahoo: "DELTA.BK", label: "Delta Electronics" },
+];
+async function fetchThQuotes(): Promise<Quote[]> {
+  const all = [...TH_INDICES.map(x => ({ ...x, group: "india" as Quote["group"] })),
+               ...TH_SECTORS.map(x => ({ ...x, group: "sector" as Quote["group"] }))];
+  const results = await Promise.all(all.map(async (x): Promise<Quote | null> => {
+    const q = await fetchYahooQuote(x.yahoo);
+    if (!q) return null;
+    const change = q.price - q.prev;
+    return { symbol: x.yahoo, name: x.label, price: q.price, change, changePct: q.prev ? (change / q.prev) * 100 : 0, currency: "THB", group: x.group };
+  }));
+  return results.filter((r): r is Quote => r !== null);
+}
+
 async function fetchSgQuotes(): Promise<Quote[]> {
   const all = [...SG_INDICES.map(x => ({ ...x, group: "india" as Quote["group"] })),
                ...SG_SECTORS.map(x => ({ ...x, group: "sector" as Quote["group"] }))];
@@ -319,12 +343,12 @@ async function fetchSgQuotes(): Promise<Quote[]> {
   return results.filter((r): r is Quote => r !== null);
 }
 
-async function fetchFxSG(): Promise<Quote[]> {
+async function fetchFxSG(home: "SGD" | "THB" = "SGD"): Promise<Quote[]> {
   try {
     const today = new Date();
     const start = new Date(today); start.setDate(start.getDate() - 7);
     const fmt = (d: Date) => d.toISOString().slice(0, 10);
-    const url = `https://api.frankfurter.dev/v1/${fmt(start)}..${fmt(today)}?from=USD&to=SGD,EUR,GBP,JPY,INR,AED,CNY`;
+    const url = `https://api.frankfurter.dev/v1/${fmt(start)}..${fmt(today)}?from=USD&to=${home},EUR,GBP,JPY,INR,AED,CNY`;
     const r = await fetch(url, { headers: { Accept: "application/json" } });
     if (!r.ok) return [];
     const j: any = await r.json();
@@ -334,7 +358,7 @@ async function fetchFxSG(): Promise<Quote[]> {
     const last = rates[dates[dates.length - 1]];
     const prev = rates[dates[dates.length - 2]] ?? last;
     const out: Quote[] = [];
-    for (const cc of ["SGD", "EUR", "GBP", "JPY", "INR", "AED", "CNY"] as const) {
+    for (const cc of [home, "EUR", "GBP", "JPY", "INR", "AED", "CNY"]) {
       const price = Number(last[cc]); const pr = Number(prev[cc]) || price;
       if (!price) continue;
       const change = price - pr;
@@ -347,7 +371,7 @@ async function fetchFxSG(): Promise<Quote[]> {
 export const getMarketQuotes = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => {
     const raw = (d as any)?.region;
-    const region: "IN" | "AE" | "PH" | "SG" = raw === "AE" ? "AE" : raw === "PH" ? "PH" : raw === "SG" ? "SG" : "IN";
+    const region: "IN" | "AE" | "PH" | "SG" | "TH" = raw === "AE" ? "AE" : raw === "PH" ? "PH" : raw === "SG" ? "SG" : raw === "TH" ? "TH" : "IN";
     return { region };
   })
   .handler(async ({ data }) => {
@@ -358,6 +382,10 @@ export const getMarketQuotes = createServerFn({ method: "GET" })
     if (data.region === "PH") {
       const [ph, crypto, fx] = await Promise.all([fetchPhQuotes(), fetchCrypto(), fetchFxPH()]);
       return [...ph, ...crypto, ...fx];
+    }
+    if (data.region === "TH") {
+      const [th, crypto, fx] = await Promise.all([fetchThQuotes(), fetchCrypto(), fetchFxSG("THB")]);
+      return [...th, ...crypto, ...fx];
     }
     if (data.region === "SG") {
       const [sg, crypto, fx] = await Promise.all([fetchSgQuotes(), fetchCrypto(), fetchFxSG()]);
@@ -395,7 +423,7 @@ export type TopBarIndex = {
 export const getTopBarIndices = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => {
     const raw = (d as any)?.region;
-    const region: "IN" | "AE" | "PH" | "SG" = raw === "AE" ? "AE" : raw === "PH" ? "PH" : raw === "SG" ? "SG" : "IN";
+    const region: "IN" | "AE" | "PH" | "SG" | "TH" = raw === "AE" ? "AE" : raw === "PH" ? "PH" : raw === "SG" ? "SG" : raw === "TH" ? "TH" : "IN";
     return { region };
   })
   .handler(async ({ data }): Promise<TopBarIndex[]> => {
@@ -403,6 +431,8 @@ export const getTopBarIndices = createServerFn({ method: "GET" })
       ? [{ y: "^DFMGI", l: "DFM" }, { y: "^ADI", l: "ADX" }]
       : data.region === "PH"
       ? [{ y: "PSEI.PS", l: "PSEi" }, { y: "^PSI", l: "PSE ALL" }]
+      : data.region === "TH"
+      ? [{ y: "^SET.BK", l: "SET" }, { y: "^SET50.BK", l: "SET50" }]
       : data.region === "SG"
       ? [{ y: "^STI", l: "STI" }, { y: "^FTSEST", l: "FTSE ST" }]
       : [{ y: "^NSEI",  l: "NIFTY" }, { y: "^BSESN", l: "SENSEX" }];
@@ -473,7 +503,7 @@ function parseRss(xml: string, sourceFallback = ""): NewsItem[] {
 }
 
 type FeedCat = "markets" | "india" | "macro" | "global";
-const FEEDS_BY_REGION: Record<"IN" | "AE" | "PH" | "SG", Record<FeedCat, { url: string; source: string }[]>> = {
+const FEEDS_BY_REGION: Record<"IN" | "AE" | "PH" | "SG" | "TH", Record<FeedCat, { url: string; source: string }[]>> = {
   IN: {
     markets: [{ url: "https://news.google.com/rss/search?q=indian+stock+market+nifty+sensex+when:1d&hl=en-IN&gl=IN&ceid=IN:en", source: "Google News" }],
     india:   [{ url: "https://news.google.com/rss/search?q=india+economy+business+rbi+when:1d&hl=en-IN&gl=IN&ceid=IN:en", source: "Google News" }],
@@ -492,6 +522,12 @@ const FEEDS_BY_REGION: Record<"IN" | "AE" | "PH" | "SG", Record<FeedCat, { url: 
     macro:   [{ url: "https://news.google.com/rss/search?q=ASEAN+inflation+US+Fed+rates+Asia+markets+when:1d&hl=en-US&gl=US&ceid=US:en", source: "Google News" }],
     global:  [{ url: "https://news.google.com/rss/headlines/section/topic/WORLD?hl=en-US&gl=US&ceid=US:en", source: "Google News" }],
   },
+  TH: {
+    markets: [{ url: "https://news.google.com/rss/search?q=SET+index+Thailand+stock+market+when:1d&hl=en-TH&gl=TH&ceid=TH:en", source: "Google News" }],
+    india:   [{ url: "https://news.google.com/rss/search?q=Thailand+economy+business+Bank+of+Thailand+when:1d&hl=en-TH&gl=TH&ceid=TH:en", source: "Google News" }],
+    macro:   [{ url: "https://news.google.com/rss/search?q=ASEAN+inflation+US+Fed+rates+Asia+markets+when:1d&hl=en-US&gl=US&ceid=US:en", source: "Google News" }],
+    global:  [{ url: "https://news.google.com/rss/headlines/section/topic/WORLD?hl=en-US&gl=US&ceid=US:en", source: "Google News" }],
+  },
   SG: {
     markets: [{ url: "https://news.google.com/rss/search?q=SGX+Singapore+stock+market+STI+when:1d&hl=en-SG&gl=SG&ceid=SG:en", source: "Google News" }],
     india:   [{ url: "https://news.google.com/rss/search?q=Singapore+economy+business+MAS+when:1d&hl=en-SG&gl=SG&ceid=SG:en", source: "Google News" }],
@@ -504,7 +540,7 @@ export const getNews = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => {
     const cat = (d as any)?.category as string;
     const raw = (d as any)?.region;
-    const region: "IN" | "AE" | "PH" | "SG" = raw === "AE" ? "AE" : raw === "PH" ? "PH" : raw === "SG" ? "SG" : "IN";
+    const region: "IN" | "AE" | "PH" | "SG" | "TH" = raw === "AE" ? "AE" : raw === "PH" ? "PH" : raw === "SG" ? "SG" : raw === "TH" ? "TH" : "IN";
     if (!["markets", "india", "macro", "global"].includes(cat)) throw new Error("invalid category");
     return { category: cat as FeedCat, region };
   })

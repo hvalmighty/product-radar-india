@@ -1,6 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { parseECasPdf, type Holding, type PortfolioParseResult } from "@/lib/ecas-parser";
+import { parseHoldingsSpreadsheet, HOLDINGS_TEMPLATE_CSV } from "@/lib/holdings-spreadsheet";
+import { ModelComparison } from "@/components/model-comparison";
 import { PortfolioCommentary } from "@/components/PortfolioCommentary";
 import { Upload, FileText, Lock, X, ArrowLeft, PieChart, TrendingUp, AlertCircle, Loader2, Download, Search, Save, FolderOpen, Trash2, Sparkles } from "lucide-react";
 import kfintechLogo from "@/assets/kfintech.png.asset.json";
@@ -22,8 +24,12 @@ function writeSavedFor(region: Region, list: SavedPortfolio[]) {
 export const Route = createFileRoute("/portfolio")({
   head: () => ({
     meta: [
-      { title: "Portfolio Importer — eCAS (NSDL/CDSL/DFM) · mPower Wealth" },
-      { name: "description", content: "Upload custodian consolidated account statements (NSDL/CDSL eCAS or DFM/ADX) and review client portfolios with allocation analytics." },
+      { title: "Held-Away Assets — Compare with Model Portfolio · mPower Wealth" },
+      { property: "og:title", content: "Held-Away Assets — Compare with Model Portfolio" },
+      { property: "og:description", content: "Compare a prospect's existing portfolio with a model portfolio and see the rebalancing actions." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+      { name: "description", content: "Upload a prospect's CAS or holdings spreadsheet, compare it with a model portfolio and get the rebalancing actions." },
     ],
   }),
   component: PortfolioImporter,
@@ -41,6 +47,8 @@ const TYPE_COLORS: Record<string, string> = {
 
 function PortfolioImporter() {
   const { region } = useRegion();
+  const [uploadType, setUploadType] = useState<"cas" | "sheet">("cas");
+  const casAllowed = region === "IN";
   const [file, setFile] = useState<File | null>(null);
   const [password, setPassword] = useState("");
   const [needsPwd, setNeedsPwd] = useState(false);
@@ -60,11 +68,12 @@ function PortfolioImporter() {
   useEffect(() => {
     setSaved(loadSavedFor(region));
     setResult(null); setFile(null); setErr(null); setNeedsPwd(false);
+    setUploadType(region === "IN" ? "cas" : "sheet");
   }, [region]);
 
   function saveCurrent() {
     if (!result) return;
-    const name = (saveName.trim() || result.investor || file?.name?.replace(/\.pdf$/i, "") || "Portfolio").slice(0, 80);
+    const name = (saveName.trim() || result.investor || file?.name?.replace(/\.(pdf|csv|xlsx)$/i, "") || "Portfolio").slice(0, 80);
     const entry: SavedPortfolio = { id: `${Date.now()}`, name, savedAt: Date.now(), data: result };
     const next = [entry, ...saved].slice(0, 50);
     setSaved(next); writeSavedFor(region, next); setSaveName("");
@@ -83,11 +92,14 @@ function PortfolioImporter() {
     setLoading(true);
     setErr(null);
     try {
-      const res = await parseECasPdf(f, pwd);
+      const isPdf = /\.pdf$/i.test(f.name) || f.type === "application/pdf";
+      if (uploadType === "cas" && !isPdf) throw new Error("A CAS must be a PDF. To upload a CSV or Excel file, tick \"External holdings spreadsheet\".");
+      if (uploadType === "sheet" && isPdf) throw new Error("This is a PDF. Tick \"CAS statement\" to upload a CAS, or upload a CSV / Excel file.");
+      const res = uploadType === "sheet" ? await parseHoldingsSpreadsheet(f) : await parseECasPdf(f, pwd);
       setResult(res);
       setNeedsPwd(false);
       if (res.holdings.length === 0) {
-        setErr("Parsed the PDF but couldn't recognise any holdings. This looks like a transaction statement or an unusual layout — try a holdings/CAS PDF.");
+        setErr(uploadType === "sheet" ? "No holdings with a value were found in this file. Check it against the template." : "Parsed the PDF but couldn't recognise any holdings. This looks like a transaction statement or an unusual layout — try a holdings/CAS PDF.");
       }
     } catch (e: any) {
       console.error("[portfolio] parse error", e);
@@ -99,7 +111,7 @@ function PortfolioImporter() {
           setErr("Incorrect password. NSDL eCAS = PAN (uppercase) + DOB DDMMYYYY. CDSL CAS = PAN (uppercase). KFintech/CAMS = the password emailed with the statement.");
         }
       } else {
-        setErr(`Failed to parse PDF: ${msg}`);
+        setErr(uploadType === "sheet" || !/\.pdf$/i.test(f.name) ? msg : `Failed to parse PDF: ${msg}`);
       }
     } finally {
       setLoading(false);
@@ -168,8 +180,8 @@ function PortfolioImporter() {
       <header className="border-b border-border bg-surface/80 backdrop-blur sticky top-0 z-30">
         <div className="pl-12 pr-6 py-3 flex items-center gap-4">
           <div>
-            <h1 className="text-sm font-semibold leading-tight">Portfolio</h1>
-            <p className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground">eCAS Importer · NSDL / CDSL</p>
+            <h1 className="text-sm font-semibold leading-tight">Held-Away Assets</h1>
+            <p className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground">Prospect portfolio vs model · rebalancing</p>
           </div>
           <button onClick={() => setShowSaved(s => !s)} className="ml-auto text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-1.5 px-2 py-1 border border-border rounded-sm">
             <FolderOpen className="w-3.5 h-3.5" /> Saved ({saved.length})
@@ -227,22 +239,47 @@ function PortfolioImporter() {
         {!result && (
           <section className="max-w-2xl mx-auto">
             <div className="mb-6">
-              <h2 className="text-2xl font-semibold tracking-tight">Import client portfolio</h2>
+              <h2 className="text-2xl font-semibold tracking-tight">Compare a prospect's portfolio with a model</h2>
               <p className="text-sm text-muted-foreground mt-1">
-                Upload a Consolidated Account Statement (eCAS) PDF from NSDL or CDSL. Parsing happens entirely in your browser — nothing is uploaded.
+                Upload the prospect's existing holdings to see how far they sit from a Conservative, Moderate or Aggressive model and what to buy and sell to rebalance. Files are read in your browser — nothing is uploaded.
               </p>
             </div>
+
+            <fieldset className="mb-4 grid sm:grid-cols-2 gap-2">
+              <legend className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground mb-2">What are you uploading?</legend>
+              <label className={`flex items-start gap-2.5 p-3 border rounded-md text-xs ${!casAllowed ? "opacity-50 cursor-not-allowed" : "cursor-pointer"} ${uploadType === "cas" ? "border-primary bg-primary/10" : "border-border"}`}>
+                <input type="checkbox" className="mt-0.5" checked={uploadType === "cas"} disabled={!casAllowed} onChange={() => { setUploadType("cas"); reset(); }} />
+                <span>
+                  <span className="font-semibold block">CAS statement (PDF)</span>
+                  <span className="text-muted-foreground">{casAllowed ? "NSDL / CDSL consolidated account statement · India only" : "Available for India only — switch country to India to use it"}</span>
+                </span>
+              </label>
+              <label className={`flex items-start gap-2.5 p-3 border rounded-md text-xs cursor-pointer ${uploadType === "sheet" ? "border-primary bg-primary/10" : "border-border"}`}>
+                <input type="checkbox" className="mt-0.5" checked={uploadType === "sheet"} onChange={() => { setUploadType("sheet"); reset(); }} />
+                <span>
+                  <span className="font-semibold block">External holdings spreadsheet</span>
+                  <span className="text-muted-foreground">CSV or Excel (.xlsx) with name, asset class, quantity, price and value</span>
+                </span>
+              </label>
+            </fieldset>
 
             <label
               onDragOver={e => { e.preventDefault(); }}
               onDrop={e => { e.preventDefault(); onFile(e.dataTransfer.files?.[0]); }}
               className="block border-2 border-dashed border-border rounded-md p-10 text-center cursor-pointer hover:border-foreground/40 hover:bg-secondary/40 transition-colors"
             >
-              <input ref={inputRef} type="file" accept="application/pdf" className="hidden" onChange={e => onFile(e.target.files?.[0])} />
+              <input ref={inputRef} data-testid="holdings-file" type="file" accept={uploadType === "cas" ? "application/pdf,.pdf" : ".csv,.xlsx,text/csv"} className="hidden" onChange={e => onFile(e.target.files?.[0])} />
               <Upload className="w-8 h-8 mx-auto text-muted-foreground" />
-              <p className="mt-3 text-sm font-medium">Drop eCAS PDF here or click to browse</p>
-              <p className="text-xs text-muted-foreground mt-1">Supports NSDL CAS · CDSL CAS · password-protected files</p>
+              <p className="mt-3 text-sm font-medium">{uploadType === "cas" ? "Drop the CAS PDF here or click to browse" : "Drop the holdings spreadsheet here or click to browse"}</p>
+              <p className="text-xs text-muted-foreground mt-1">{uploadType === "cas" ? "Supports NSDL CAS · CDSL CAS · password-protected files" : "Supports .csv and .xlsx · first sheet is read"}</p>
             </label>
+            {uploadType === "sheet" && (
+              <p className="mt-2 text-xs text-muted-foreground">
+                Columns: Name, ISIN, Asset Class, Quantity, Price, Value.{" "}
+                <a className="underline hover:text-foreground" download="holdings-template.csv" href={`data:text/csv;charset=utf-8,${encodeURIComponent(HOLDINGS_TEMPLATE_CSV)}`}>Download the template</a>
+                {" "}· or open a saved portfolio from <button type="button" className="underline hover:text-foreground" onClick={() => setShowSaved(true)}>Saved</button>.
+              </p>
+            )}
 
             {file && (
               <div className="mt-4 flex items-center gap-3 p-3 border border-border rounded-md bg-surface">
@@ -288,10 +325,10 @@ function PortfolioImporter() {
               </div>
             )}
 
-            <div className="mt-8 text-[11px] text-muted-foreground space-y-1">
+            {uploadType === "cas" && <div className="mt-8 text-[11px] text-muted-foreground space-y-1">
               <p><strong>Tip:</strong> NSDL eCAS password is usually your PAN (uppercase) + DOB (DDMMYYYY) with no spaces. CDSL CAS password is typically PAN (uppercase).</p>
               <p>All parsing happens locally in this browser session. No data is sent to any server.</p>
-            </div>
+            </div>}
           </section>
         )}
 
@@ -301,9 +338,9 @@ function PortfolioImporter() {
             <div className="flex flex-wrap items-end gap-6 pb-4 border-b border-border">
               <div>
                 <div className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground">Investor</div>
-                <div className="text-lg font-semibold">{result.investor || "—"}</div>
+                <div className="text-lg font-semibold">{result.investor || file?.name || "Prospect"}</div>
                 <div className="text-xs text-muted-foreground mono-num mt-0.5">
-                  {result.pan || "PAN —"} · {result.source} · {result.asOf ? `as of ${result.asOf}` : "—"}
+                  {result.pan ? `${result.pan} · ` : ""}{result.source} · {result.asOf ? `as of ${result.asOf}` : "—"}
                 </div>
               </div>
               <div className="grid grid-cols-3 gap-6 ml-auto">
@@ -330,6 +367,8 @@ function PortfolioImporter() {
             {savedToast && (
               <div className="text-xs px-3 py-2 border border-positive/40 bg-positive/10 rounded-sm inline-block">{savedToast}</div>
             )}
+
+            <ModelComparison result={result} />
 
             {/* Allocation + Top */}
             <div className="grid lg:grid-cols-2 gap-6">

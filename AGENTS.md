@@ -3,3 +3,5 @@
 - Portfolio health derives exposures from holdings and labels economic drivers as hypotheses; do not manufacture historical returns or causal attribution from exposure data.
 - Each market region (IN, AE, PH, SG, TH) has its own dataset entry in every Record<Region, …> registry and its own onboarding component when its KYC rules differ; adding a region means extending all of them so no page falls back to another country's data.
 - Thai KYC validation rules (ID checksum, suitability bands, SEC investor tiers) live in src/lib/thai-kyc.ts with tests, so the onboarding UI stays free of rule logic.
+- Held-away comparison rules (asset-class bucketing, holding-to-model matching, rebalance trades) live in src/lib/model-rebalance.ts with tests; models are lists of securities with weights and asset-class targets are derived from them, so there is one source of truth.
+- External holdings files are converted to the CAS parser's PortfolioParseResult shape in src/lib/holdings-spreadsheet.ts, so every held-away view works on either source.

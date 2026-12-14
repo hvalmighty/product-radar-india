@@ -11,15 +11,10 @@ import { useRegion, fmtMoney } from "@/lib/region";
 
 type SavedPortfolio = { id: string; name: string; savedAt: number; data: PortfolioParseResult; family?: string; isSample?: boolean };
 
-import type { Region } from "@/lib/region";
-
-function loadSavedFor(region: Region): SavedPortfolio[] {
-  if (typeof window === "undefined") return [];
-  try { return JSON.parse(localStorage.getItem(storageKeyForRegion(region)) || "[]"); } catch { return []; }
-}
-function writeSavedFor(region: Region, list: SavedPortfolio[]) {
-  localStorage.setItem(storageKeyForRegion(region), JSON.stringify(list));
-}
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { savePortfolio, deletePortfolio } from "@/lib/saved-portfolios.functions";
+import { useSavedPortfolios } from "@/hooks/use-saved-portfolios";
 
 export const Route = createFileRoute("/portfolio")({
   head: () => ({
@@ -59,14 +54,23 @@ function PortfolioImporter() {
   const [typeFilter, setTypeFilter] = useState<string>("All");
   const [sortKey, setSortKey] = useState<keyof Holding>("value");
   const inputRef = useRef<HTMLInputElement>(null);
-  const [saved, setSaved] = useState<SavedPortfolio[]>([]);
+  const { saved, setSaved, query: savedQuery } = useSavedPortfolios(region);
+  const queryClient = useQueryClient();
+  const saveFn = useServerFn(savePortfolio);
+  const deleteFn = useServerFn(deletePortfolio);
+  const saveMutation = useMutation({ mutationFn: saveFn, onSuccess: async (entry) => {
+    await queryClient.invalidateQueries({ queryKey: ["saved-portfolios"] });
+    setSaveName(""); setSavedToast(`Saved "${entry.name}"`); setShowSaved(true);
+  } });
+  const deleteMutation = useMutation({ mutationFn: deleteFn, onSuccess: async () => {
+    await queryClient.invalidateQueries({ queryKey: ["saved-portfolios"] });
+  } });
   const [showSaved, setShowSaved] = useState(false);
   const [saveName, setSaveName] = useState("");
   const [savedToast, setSavedToast] = useState<string | null>(null);
 
   // Reload saved list (and clear the current preview) whenever region changes.
   useEffect(() => {
-    setSaved(loadSavedFor(region));
     setResult(null); setFile(null); setErr(null); setNeedsPwd(false);
     setUploadType(region === "IN" ? "cas" : "sheet");
   }, [region]);
@@ -74,18 +78,19 @@ function PortfolioImporter() {
   function saveCurrent() {
     if (!result) return;
     const name = (saveName.trim() || result.investor || file?.name?.replace(/\.(pdf|csv|xlsx)$/i, "") || "Portfolio").slice(0, 80);
-    const entry: SavedPortfolio = { id: `${Date.now()}`, name, savedAt: Date.now(), data: result };
-    const next = [entry, ...saved].slice(0, 50);
-    setSaved(next); writeSavedFor(region, next); setSaveName("");
-    setSavedToast(`Saved "${name}"`);
-    setTimeout(() => setSavedToast(null), 2200);
+    setSavedToast(null);
+    saveMutation.mutate({ data: { region, name, data: result } });
   }
   function loadSavedItem(s: SavedPortfolio) {
     setResult(s.data); setFile(null); setErr(null); setNeedsPwd(false); setShowSaved(false);
   }
   function deleteSavedItem(id: string) {
-    const next = saved.filter(s => s.id !== id);
-    setSaved(next); writeSavedFor(region, next);
+    if (/^[0-9a-f-]{36}$/i.test(id)) { deleteMutation.mutate({ data: { region, id } }); return; }
+    try {
+      const legacy = JSON.parse(localStorage.getItem(storageKeyForRegion(region)) || "[]") as SavedPortfolio[];
+      const next = legacy.filter(s => s.id !== id);
+      localStorage.setItem(storageKeyForRegion(region), JSON.stringify(next)); setSaved(next);
+    } catch { setErr("This older saved portfolio could not be deleted. Please allow browser storage and try again."); }
   }
 
   async function handleParse(f: File, pwd?: string) {
@@ -128,7 +133,7 @@ function PortfolioImporter() {
   }
 
   function reset() {
-    setFile(null); setResult(null); setPassword(""); setNeedsPwd(false); setErr(null);
+    setFile(null); setResult(null); setPassword(""); setNeedsPwd(false); setErr(null); setSavedToast(null); saveMutation.reset();
     if (inputRef.current) inputRef.current.value = "";
   }
 
@@ -190,6 +195,7 @@ function PortfolioImporter() {
       </header>
 
       <main className="px-6 py-6 max-w-[1400px] mx-auto">
+        {(savedQuery.error || deleteMutation.error) && <div role="alert" className="mb-4 text-xs text-destructive">{savedQuery.error?.message || deleteMutation.error?.message} <button onClick={() => savedQuery.refetch()} className="underline">Retry loading</button></div>}
         {showSaved && (
           <div className="mb-6 border border-border rounded-md bg-surface">
             <div className="px-4 py-2.5 border-b border-border flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
@@ -208,9 +214,10 @@ function PortfolioImporter() {
                 <button onClick={() => setShowSaved(false)} className="text-muted-foreground hover:text-foreground"><X className="w-3.5 h-3.5" /></button>
               </div>
             </div>
+            <p className="px-4 py-2 text-[11px] text-muted-foreground">Saved uploads are private to this browser. Clearing cookies removes access; the original file and password are not stored.</p>
             {saved.length === 0 ? (
               <div className="p-6 text-center text-xs text-muted-foreground">
-                No saved portfolios yet. Import a statement and click <strong>Save</strong>, or <button onClick={() => setSaved(seedSamplePortfolios())} className="underline">load {SAMPLE_PORTFOLIOS.length} sample portfolios</button> to explore the analytics.
+                {savedQuery.isFetching ? "Loading saved portfolios…" : "No saved portfolios yet."} Import a statement and click <strong>Save</strong>, or <button onClick={() => setSaved(seedSamplePortfolios())} className="underline">load {SAMPLE_PORTFOLIOS.length} sample portfolios</button> to explore the analytics.
               </div>
             ) : (
               <table className="w-full text-xs">
@@ -227,7 +234,7 @@ function PortfolioImporter() {
                       </td>
                       <td className="px-4 py-2 text-right">
                         <button onClick={() => loadSavedItem(s)} className="px-2.5 py-1 text-xs border border-border rounded-sm hover:bg-secondary mr-2">Open</button>
-                        <button onClick={() => deleteSavedItem(s.id)} className="px-2 py-1 text-xs text-muted-foreground hover:text-destructive inline-flex items-center gap-1"><Trash2 className="w-3 h-3" /></button>
+                        <button aria-label={`Delete ${s.name}`} disabled={deleteMutation.isPending} onClick={() => deleteSavedItem(s.id)} className="px-2 py-1 text-xs text-muted-foreground hover:text-destructive inline-flex items-center gap-1"><Trash2 className="w-3 h-3" /></button>
                       </td>
                     </tr>
                   ))}
@@ -241,7 +248,7 @@ function PortfolioImporter() {
             <div className="mb-6">
               <h2 className="text-2xl font-semibold tracking-tight">Compare a prospect's portfolio with a model</h2>
               <p className="text-sm text-muted-foreground mt-1">
-                Upload the prospect's existing holdings to see how far they sit from a Conservative, Moderate or Aggressive model and what to buy and sell to rebalance. Files are read in your browser — nothing is uploaded.
+                Upload the prospect's existing holdings to see how far they sit from a Conservative, Moderate or Aggressive model and what to buy and sell to rebalance. Files are read in your browser. Click Save to store the parsed holdings privately in Lovable Cloud; the original file and password are not stored.
               </p>
             </div>
 
@@ -327,7 +334,7 @@ function PortfolioImporter() {
 
             {uploadType === "cas" && <div className="mt-8 text-[11px] text-muted-foreground space-y-1">
               <p><strong>Tip:</strong> NSDL eCAS password is usually your PAN (uppercase) + DOB (DDMMYYYY) with no spaces. CDSL CAS password is typically PAN (uppercase).</p>
-              <p>All parsing happens locally in this browser session. No data is sent to any server.</p>
+              <p>Parsing happens in your browser. Only when you click Save are the parsed holdings stored in Lovable Cloud. Saved portfolios are private to this browser; clearing cookies removes access.</p>
             </div>}
           </section>
         )}
@@ -350,13 +357,14 @@ function PortfolioImporter() {
               </div>
               <div className="flex gap-2 items-center">
                 <input
+                  aria-label="Portfolio name"
                   value={saveName}
                   onChange={e => setSaveName(e.target.value)}
                   placeholder={result.investor || "Portfolio name"}
                   className="px-2 py-1.5 text-xs border border-border rounded-sm bg-background w-40 focus:outline-none focus:border-foreground/50"
                 />
-                <button onClick={saveCurrent} className="px-3 py-1.5 text-xs border border-border rounded-sm hover:bg-secondary inline-flex items-center gap-1.5 bg-foreground text-background">
-                  <Save className="w-3.5 h-3.5" /> Save
+                <button onClick={saveCurrent} disabled={saveMutation.isPending || result.holdings.length === 0} className="px-3 py-1.5 text-xs border border-border rounded-sm hover:bg-secondary inline-flex items-center gap-1.5 bg-foreground text-background">
+                  <Save className="w-3.5 h-3.5" /> {saveMutation.isPending ? "Saving…" : "Save"}
                 </button>
                 <button onClick={exportCsv} className="px-3 py-1.5 text-xs border border-border rounded-sm hover:bg-secondary inline-flex items-center gap-1.5">
                   <Download className="w-3.5 h-3.5" /> CSV
@@ -364,8 +372,9 @@ function PortfolioImporter() {
                 <button onClick={reset} className="px-3 py-1.5 text-xs border border-border rounded-sm hover:bg-secondary">New Import</button>
               </div>
             </div>
+            {saveMutation.error && <div role="alert" className="text-xs text-destructive">{saveMutation.error.message}</div>}
             {savedToast && (
-              <div className="text-xs px-3 py-2 border border-positive/40 bg-positive/10 rounded-sm inline-block">{savedToast}</div>
+              <div role="status" className="text-xs px-3 py-2 border border-positive/40 bg-positive/10 rounded-sm inline-block">{savedToast}</div>
             )}
 
             <ModelComparison result={result} />

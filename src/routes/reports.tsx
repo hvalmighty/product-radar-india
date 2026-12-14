@@ -1,3 +1,4 @@
+import { useSavedPortfolios } from "@/hooks/use-saved-portfolios";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import React, { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Holding, PortfolioParseResult } from "@/lib/ecas-parser";
@@ -33,10 +34,6 @@ export const Route = createFileRoute("/reports")({
   component: ReportsPage,
 });
 
-function loadSavedFor(region: import("@/lib/region").Region): SavedPortfolio[] {
-  if (typeof window === "undefined") return [];
-  try { return JSON.parse(localStorage.getItem(storageKeyForRegion(region)) || "[]"); } catch { return []; }
-}
 
 const fmtINR = fmtMoney;
 function pct(n: number, digits = 1) { return `${n.toFixed(digits)}%`; }
@@ -201,13 +198,13 @@ function seedNum(seed: string, min: number, max: number): number {
 
 function ReportsPage() {
   const { region } = useRegion();
-  const [saved, setSaved] = useState<SavedPortfolio[]>([]);
+  const { saved, setSaved, query: savedQuery } = useSavedPortfolios(region);
   const [mode, setMode] = useState<"customer" | "family">("customer");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [familyName, setFamilyName] = useState("Family Group");
   const [generated, setGenerated] = useState(false);
 
-  useEffect(() => { setSaved(loadSavedFor(region)); setSelected(new Set()); setGenerated(false); }, [region]);
+  useEffect(() => { setSelected(new Set()); setGenerated(false); }, [region]);
 
   function toggle(id: string) {
     const next = new Set(selected);
@@ -282,6 +279,7 @@ function ReportsPage() {
               </div>
             )}
 
+            {savedQuery.error && <div role="alert" className="mt-4 text-xs text-destructive">{savedQuery.error.message} <button onClick={() => savedQuery.refetch()} className="underline">Retry loading</button></div>}
             <div className="mt-6 border border-border rounded-md bg-surface">
               <div className="px-4 py-2.5 border-b border-border flex items-center gap-2">
                 <div className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
@@ -304,7 +302,7 @@ function ReportsPage() {
               </div>
               {saved.length === 0 ? (
                 <div className="p-8 text-center text-xs text-muted-foreground">
-                  No saved portfolios yet. <button onClick={() => setSaved(seedSamplePortfolios())} className="underline">Load {SAMPLE_PORTFOLIOS.length} sample portfolios</button> or go to <Link to="/portfolio" className="underline">Portfolios</Link> to import an eCAS PDF.
+                  {savedQuery.isFetching ? "Loading saved portfolios…" : "No saved portfolios yet."} <button onClick={() => setSaved(seedSamplePortfolios())} className="underline">Load {SAMPLE_PORTFOLIOS.length} sample portfolios</button> or go to <Link to="/portfolio" className="underline">Portfolios</Link> to import an eCAS PDF.
                 </div>
               ) : (
                 <table className="w-full text-xs">

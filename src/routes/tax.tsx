@@ -1,3 +1,4 @@
+import { useSavedPortfolios } from "@/hooks/use-saved-portfolios";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Calculator, ArrowLeft, ChevronRight, Info, Users, User, Download, Printer, Wand2, TrendingDown, Clock, Layers, CheckCircle2, RotateCcw } from "lucide-react";
@@ -15,6 +16,10 @@ export const Route = createFileRoute("/tax")({
   head: () => ({
     meta: [
       { title: "Tax Liability · mPower Wealth" },
+      { property: "og:title", content: "Tax Liability · mPower Wealth" },
+      { property: "og:description", content: "Capital-gains tax estimates for saved client portfolios." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
       {
         name: "description",
         content:
@@ -26,14 +31,6 @@ export const Route = createFileRoute("/tax")({
 });
 
 // ---------------- Helpers ----------------
-function loadSaved(region: import("@/lib/region").Region): SavedPortfolio[] {
-  if (typeof window === "undefined") return [];
-  try {
-    return JSON.parse(localStorage.getItem(storageKeyForRegion(region)) || "[]");
-  } catch {
-    return [];
-  }
-}
 
 const fmtINR = fmtMoney;
 const fmtINRFull = fmtMoneyFull;
@@ -611,7 +608,7 @@ function optimise(originalTxns: Txn[], regime: TaxRegime): { steps: OptStep[]; o
 // ---------------- Component ----------------
 function TaxPage() {
   const { region } = useRegion();
-  const [saved, setSaved] = useState<SavedPortfolio[]>([]);
+  const { saved, setSaved, query: savedQuery } = useSavedPortfolios(region);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [slabRate, setSlabRate] = useState<number>(30);
   const [surcharge, setSurcharge] = useState<number>(10);
@@ -622,11 +619,13 @@ function TaxPage() {
   useEffect(() => { setShowOpt(false); }, [activeId, slabRate, surcharge]);
 
   useEffect(() => {
-    let s = loadSaved(region);
-    if (!s.length) s = seedSamplePortfolios();
-    setSaved(s);
-    setActiveId(s.length ? s[0].id : null);
+    setActiveId(null);
   }, [region]);
+  useEffect(() => {
+    if (!savedQuery.isSuccess) return;
+    if (!saved.length) { setSaved(seedSamplePortfolios()); return; }
+    if (!activeId) setActiveId(saved[0].id);
+  }, [saved, activeId, savedQuery.isSuccess]);
 
   // UAE: personal income tax does not apply (CT only kicks in for businesses).
   if (region === "AE") {
@@ -800,6 +799,7 @@ function TaxPage() {
 
         {/* RIGHT: tax report */}
         <main className="col-span-12 lg:col-span-9 px-6 py-5">
+          {savedQuery.error && <div role="alert" className="mb-4 text-xs text-destructive">{savedQuery.error.message} <button onClick={() => savedQuery.refetch()} className="underline">Retry loading</button></div>}
           {!active || !summary ? (
             <div className="text-sm text-muted-foreground">Select a portfolio to compute capital-gains tax liability.</div>
           ) : (

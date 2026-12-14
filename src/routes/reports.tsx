@@ -1629,7 +1629,7 @@ function MemberAllocationCard({ split }: { split: FamilySplit }) {
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={chartData} layout="vertical" margin={{ top: 6, right: 12, left: 4, bottom: 0 }} barCategoryGap={12}>
             <CartesianGrid strokeDasharray="3 3" stroke={GRID_STROKE} horizontal={false} />
-            <XAxis type="number" domain={[0, 100]} tick={AXIS_TICK} axisLine={false} tickLine={false} tickFormatter={(v) => `${v}%`} />
+            <XAxis type="number" domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} allowDataOverflow tick={AXIS_TICK} axisLine={false} tickLine={false} tickFormatter={(v) => `${Math.round(v)}%`} />
             <YAxis dataKey="name" type="category" tick={AXIS_TICK} width={150} axisLine={false} tickLine={false} />
             <Tooltip cursor={{ fill: "var(--muted)", opacity: 0.25 }} content={<NiceTooltip formatter={(v: number) => pct(v)} />} />
             <Legend wrapperStyle={{ fontSize: 10, paddingTop: 4 }} iconType="circle" />

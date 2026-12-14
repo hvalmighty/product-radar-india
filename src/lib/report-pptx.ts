@@ -5,6 +5,8 @@ export interface ReportPptData {
   title: string;
   mode: "customer" | "family";
   portfolioCount: number;
+  /** Present only on a consolidated family report with more than one member. */
+  familyMembers?: { name: string; portfolios: number; holdings: number; value: number; pct: number }[];
   holdingsCount: number;
   totalValue: number;
   contribution: number;
@@ -250,6 +252,29 @@ export function exportReportToPptx(data: ReportPptData) {
     drawCommentaryBlock(slide, commentaryGroups[i], 0.5, 1.1, 6.1);
     if (commentaryGroups[i + 1]) drawCommentaryBlock(slide, commentaryGroups[i + 1], 6.8, 1.1, 6.0);
     addFooter(slide, nextPage());
+  }
+
+  if (data.familyMembers?.length) {
+    const sFam = pptx.addSlide();
+    addHeader(sFam, "Family Members Split", data.title);
+    sFam.addTable([
+      [headerCell("Member"), headerCell("Portfolios", "right"), headerCell("Holdings", "right"), headerCell("Value", "right"), headerCell("Share of family", "right")],
+      ...data.familyMembers.map(m => [
+        { text: m.name, options: { color: DARK, bold: true } },
+        { text: String(m.portfolios), options: { align: "right" } },
+        { text: String(m.holdings), options: { align: "right" } },
+        { text: fmtMoney(m.value), options: { align: "right" } },
+        { text: pctStr(m.pct), options: { align: "right", bold: true } },
+      ]),
+      [
+        { text: "Consolidated family", options: { bold: true, fill: LIGHT_BG } },
+        { text: String(data.familyMembers.reduce((s, m) => s + m.portfolios, 0)), options: { align: "right", bold: true, fill: LIGHT_BG } },
+        { text: String(data.familyMembers.reduce((s, m) => s + m.holdings, 0)), options: { align: "right", bold: true, fill: LIGHT_BG } },
+        { text: fmtMoney(data.totalValue), options: { align: "right", bold: true, fill: LIGHT_BG } },
+        { text: "100.0%", options: { align: "right", bold: true, fill: LIGHT_BG } },
+      ],
+    ] as any[][], { x: 0.4, y: 1.1, w: 12.5, fontSize: 11, border: { type: "solid", color: "E2E8F0", pt: 0.5 }, colW: [4.5, 1.6, 1.6, 2.6, 2.2] });
+    addFooter(sFam, nextPage());
   }
 
   // ============================================================

@@ -19,6 +19,7 @@ import { useRegion, fmtMoney } from "@/lib/region";
 import { exportReportToPptx } from "@/lib/report-pptx";
 import { buildTaxLots, buildRealisedLots, estimateTax, periodLabel, periodStart, summarise, TAX_RULES, type TaxLot, type RealisedLot } from "@/lib/capital-gains";
 import { CapitalGainsSection } from "@/components/report-capital-gains";
+import { splitFamilyMembers, type FamilySplit } from "@/lib/family-split";
 
 export const Route = createFileRoute("/reports")({
   head: () => ({
@@ -214,6 +215,11 @@ function ReportsPage() {
   }
 
   const selectedPortfolios = useMemo(() => saved.filter(s => selected.has(s.id)), [saved, selected]);
+  // Family reports can be viewed consolidated ("all") or for one member.
+  const [memberView, setMemberView] = useState("all");
+  const familySplit = useMemo(() => splitFamilyMembers(selectedPortfolios, assetClass), [selectedPortfolios]);
+  const activeMember = mode === "family" ? familySplit.members.find(m => m.key === memberView) : undefined;
+  const reportPortfolios = activeMember ? selectedPortfolios.filter(p => activeMember.portfolioIds.includes(p.id)) : selectedPortfolios;
 
   return (
     <div className="min-h-screen text-foreground">
@@ -336,7 +342,7 @@ function ReportsPage() {
 
             <div className="mt-6 flex justify-end">
               <button
-                onClick={() => setGenerated(true)}
+                onClick={() => { setMemberView("all"); setGenerated(true); }}
                 disabled={selected.size === 0}
                 className="px-5 py-2 text-xs font-semibold bg-foreground text-background rounded-sm disabled:opacity-40 inline-flex items-center gap-1.5">
                 Generate Report <ChevronRight className="w-3.5 h-3.5" />
@@ -347,10 +353,11 @@ function ReportsPage() {
 
         {generated && selectedPortfolios.length > 0 && (
           <ReportView
-            portfolios={selectedPortfolios}
-            title={mode === "family" ? familyName : (selectedPortfolios[0].data.investor || selectedPortfolios[0].name)}
+            portfolios={reportPortfolios}
+            title={mode === "family" ? (activeMember ? activeMember.name : familyName) : (selectedPortfolios[0].data.investor || selectedPortfolios[0].name)}
             mode={mode}
             onBack={() => setGenerated(false)}
+            {...(mode === "family" ? { family: { name: familyName, split: familySplit, activeKey: activeMember ? activeMember.key : "all", onSelect: setMemberView } } : {})}
           />
         )}
       </main>
@@ -362,9 +369,14 @@ function ReportsPage() {
 // Report View
 // ============================================================================
 
-function ReportView({ portfolios, title, mode, onBack }: {
-  portfolios: SavedPortfolio[]; title: string; mode: "customer" | "family"; onBack: () => void;
+type FamilyScope = { name: string; split: FamilySplit; activeKey: string; onSelect: (key: string) => void };
+
+function ReportView({ portfolios, title, mode, onBack, family }: {
+  portfolios: SavedPortfolio[]; title: string; mode: "customer" | "family"; onBack: () => void; family?: FamilyScope;
 }) {
+  const consolidated = !!family && family.activeKey === "all";
+  const activeMember = family?.split.members.find(m => m.key === family.activeKey);
+  const showFamilyTab = consolidated && family.split.members.length > 1;
   const allHoldings = useMemo(() => portfolios.flatMap(p => p.data.holdings), [portfolios]);
   const [expandedAC, setExpandedAC] = useState<Record<string, boolean>>({});
   const [factsheet, setFactsheet] = useState<Holding | null>(null);
@@ -560,8 +572,10 @@ function ReportView({ portfolios, title, mode, onBack }: {
   // Bonds for annexure
   const bondHoldings = allHoldings.filter(h => h.type === "Bond" || /Debt/.test(assetClass(h)));
 
+  useEffect(() => { if (activeTab === "family" && !showFamilyTab) setActiveTab("overview"); }, [activeTab, showFamilyTab]);
   const tabs = [
     { id: "overview", label: "Overview", icon: PieIcon },
+    ...(showFamilyTab ? [{ id: "family", label: "Family Members", icon: Users }] : []),
     { id: "performance", label: "Performance", icon: TrendingUp },
     { id: "allocation", label: "Allocation", icon: Layers },
     { id: "income", label: "Income & Cashflow", icon: WalletCards },
@@ -664,7 +678,8 @@ function ReportView({ portfolios, title, mode, onBack }: {
     });
 
     return {
-      title, mode,
+      title: activeMember && family ? `${title} · ${family.name}` : title, mode,
+      ...(showFamilyTab && family ? { familyMembers: family.split.members.map(m => ({ name: m.name, portfolios: m.portfolioIds.length, holdings: m.holdings.length, value: m.value, pct: m.share })) } : {}),
       portfolioCount: portfolios.length,
       holdingsCount: allHoldings.length,
       totalValue, contribution, distribution, realizedGL, unrealizedGL,
@@ -731,16 +746,31 @@ function ReportView({ portfolios, title, mode, onBack }: {
 
       {/* Report header */}
       <div className="mb-6">
-        <div className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground">{mode === "family" ? "Family Portfolio Report" : "Customer Portfolio Report"}</div>
+        <div className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground">{activeMember && family ? `Individual Member Report · ${family.name}` : mode === "family" ? "Family Portfolio Report · Consolidated" : "Customer Portfolio Report"}</div>
         <h1 className="text-3xl font-semibold tracking-tight mt-1">{title}</h1>
         <div className="text-xs text-muted-foreground mt-1 mono-num">
           {portfolios.length} portfolio{portfolios.length > 1 ? "s" : ""} · {allHoldings.length} holdings · Report generated {new Date().toLocaleString()}
         </div>
-        {mode === "family" && (
-          <div className="mt-3 flex flex-wrap gap-2">
-            {portfolios.map(p => (
-              <span key={p.id} className="text-[10px] px-2 py-1 border border-border rounded-sm bg-surface">{p.data.investor || p.name} · {fmtINR(p.data.totalValue)}</span>
-            ))}
+        {activeMember && family && (
+          <div className="text-xs text-muted-foreground mt-1 mono-num">
+            {pct(activeMember.share)} of {family.name} · family total {fmtINR(family.split.total)}
+          </div>
+        )}
+        {family && family.split.members.length > 1 && (
+          <div className="mt-4 print:hidden">
+            <div className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground mb-1.5">Report view</div>
+            <div role="group" aria-label="Report view" className="flex flex-wrap gap-1.5">
+              {[{ key: "all", label: "Consolidated family", value: family.split.total }, ...family.split.members.map(m => ({ key: m.key, label: m.name, value: m.value }))].map(o => {
+                const on = family.activeKey === o.key;
+                return (
+                  <button key={o.key} type="button" aria-pressed={on} onClick={() => family.onSelect(o.key)}
+                    className={`px-3 py-1.5 text-[11px] rounded-sm border inline-flex items-center gap-1.5 ${on ? "bg-foreground text-background border-foreground" : "border-border bg-surface text-muted-foreground hover:bg-secondary hover:text-foreground"}`}>
+                    {o.key === "all" ? <Users className="w-3 h-3" /> : <User className="w-3 h-3" />}
+                    {o.label} <span className="mono-num opacity-70">· {fmtINR(o.value)}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>
@@ -770,6 +800,8 @@ function ReportView({ portfolios, title, mode, onBack }: {
           <Stat label="Portfolio P/B" value={portfolioPB.toFixed(2)} hint="Weighted equity" />
           <Stat label="Portfolio YTM" value={pct(portfolioYTM, 2)} hint={`Duration ${portfolioDuration.toFixed(1)}y`} />
         </div>
+
+        {showFamilyTab && family && <MemberSplitCard split={family.split} onSelect={family.onSelect} />}
 
         <Card title="Portfolio Cashflow Summary">
           <div className="grid md:grid-cols-5 gap-3">
@@ -854,6 +886,14 @@ function ReportView({ portfolios, title, mode, onBack }: {
           <Card title="Report controls"><div className="text-[11px] text-muted-foreground leading-relaxed">Use the period and benchmark controls above to align this report to the review conversation. Figures are before personal tax unless labelled otherwise.</div></Card>
         </div>
       </Section>
+
+      {showFamilyTab && family && (
+        <Section id="family" visible={activeTab === "family"} title="Family Members — Individual & Consolidated" icon={<Users className="w-4 h-4" />}>
+          <MemberSplitCard split={family.split} onSelect={family.onSelect} />
+          <MemberAllocationCard split={family.split} />
+          <MemberHoldingsCard split={family.split} />
+        </Section>
+      )}
 
       {/* SECTION 2: Portfolio Commentary */}
       <CommentarySection
@@ -1522,6 +1562,160 @@ function Section({ id, title, icon, children, visible = true }: { id: string; ti
   );
 }
 
+
+// ---------------------------------------------------------------------------
+// Family split (consolidated family reports)
+// ---------------------------------------------------------------------------
+function MemberSplitCard({ split, onSelect }: { split: FamilySplit; onSelect: (key: string) => void }) {
+  return (
+    <Card title="Family members split">
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs">
+          <thead className="text-[10px] uppercase tracking-wider text-muted-foreground">
+            <tr className="border-b border-border">
+              <th className="text-left py-2">Member</th>
+              <th className="text-right py-2">Portfolios</th>
+              <th className="text-right py-2">Holdings</th>
+              <th className="text-right py-2">Value</th>
+              <th className="text-left py-2 pl-4 w-[32%]">Share of family</th>
+              <th className="py-2 print:hidden" />
+            </tr>
+          </thead>
+          <tbody>
+            {split.members.map((m, i) => (
+              <tr key={m.key} className="border-b border-border/50">
+                <td className="py-2 font-medium">
+                  <span className="inline-block w-2 h-2 rounded-full mr-2" style={{ background: COLORS[i % COLORS.length] }} />{m.name}
+                </td>
+                <td className="py-2 text-right mono-num">{m.portfolioIds.length}</td>
+                <td className="py-2 text-right mono-num">{m.holdings.length}</td>
+                <td className="py-2 text-right mono-num">{fmtINR(m.value)}</td>
+                <td className="py-2 pl-4">
+                  <div className="flex items-center gap-2">
+                    <div className="h-1.5 flex-1 bg-secondary rounded-full overflow-hidden">
+                      <div className="h-full rounded-full" style={{ width: `${m.share}%`, background: COLORS[i % COLORS.length] }} />
+                    </div>
+                    <span className="mono-num w-12 text-right">{pct(m.share)}</span>
+                  </div>
+                </td>
+                <td className="py-2 text-right print:hidden">
+                  <button type="button" onClick={() => onSelect(m.key)} className="text-[11px] underline text-muted-foreground hover:text-foreground whitespace-nowrap">View individual report</button>
+                </td>
+              </tr>
+            ))}
+            <tr className="font-semibold">
+              <td className="py-2">Consolidated family</td>
+              <td className="py-2 text-right mono-num">{split.members.reduce((s, m) => s + m.portfolioIds.length, 0)}</td>
+              <td className="py-2 text-right mono-num">{split.members.reduce((s, m) => s + m.holdings.length, 0)}</td>
+              <td className="py-2 text-right mono-num">{fmtINR(split.total)}</td>
+              <td className="py-2 pl-4 mono-num text-right">100.0%</td>
+              <td className="print:hidden" />
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </Card>
+  );
+}
+
+function MemberAllocationCard({ split }: { split: FamilySplit }) {
+  const chartData = [
+    ...split.members.map(m => ({ name: m.name, ...Object.fromEntries(split.classes.map(c => [c, m.value ? ((m.byClass[c] ?? 0) / m.value) * 100 : 0])) })),
+    { name: "Consolidated", ...Object.fromEntries(split.classes.map(c => [c, split.total ? ((split.classTotals[c] ?? 0) / split.total) * 100 : 0])) },
+  ];
+  return (
+    <Card title="Asset allocation — each member vs consolidated">
+      <div style={{ height: 64 + chartData.length * 44 }}>
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={chartData} layout="vertical" margin={{ top: 6, right: 12, left: 4, bottom: 0 }} barCategoryGap={12}>
+            <CartesianGrid strokeDasharray="3 3" stroke={GRID_STROKE} horizontal={false} />
+            <XAxis type="number" domain={[0, 100]} tick={AXIS_TICK} axisLine={false} tickLine={false} tickFormatter={(v) => `${v}%`} />
+            <YAxis dataKey="name" type="category" tick={AXIS_TICK} width={150} axisLine={false} tickLine={false} />
+            <Tooltip cursor={{ fill: "var(--muted)", opacity: 0.25 }} content={<NiceTooltip formatter={(v: number) => pct(v)} />} />
+            <Legend wrapperStyle={{ fontSize: 10, paddingTop: 4 }} iconType="circle" />
+            {split.classes.map((c, i) => <Bar key={c} dataKey={c} name={c} stackId="a" fill={COLORS[i % COLORS.length]} barSize={18} isAnimationActive={false} />)}
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+      <div className="overflow-x-auto mt-4">
+        <table className="w-full text-xs">
+          <thead className="text-[10px] uppercase tracking-wider text-muted-foreground">
+            <tr className="border-b border-border">
+              <th className="text-left py-2">Asset class</th>
+              {split.members.map(m => <th key={m.key} className="text-right py-2 pl-3">{m.name}</th>)}
+              <th className="text-right py-2 pl-3">Consolidated</th>
+            </tr>
+          </thead>
+          <tbody>
+            {split.classes.map(c => (
+              <tr key={c} className="border-b border-border/50">
+                <td className="py-2 font-medium">{c}</td>
+                {split.members.map(m => {
+                  const v = m.byClass[c] ?? 0;
+                  return (
+                    <td key={m.key} className="py-2 pl-3 text-right mono-num">
+                      {v ? <>{fmtINR(v)} <span className="text-muted-foreground">({pct(m.value ? (v / m.value) * 100 : 0, 0)})</span></> : <span className="text-muted-foreground">—</span>}
+                    </td>
+                  );
+                })}
+                <td className="py-2 pl-3 text-right mono-num font-semibold">
+                  {fmtINR(split.classTotals[c] ?? 0)} <span className="text-muted-foreground font-normal">({pct(split.total ? ((split.classTotals[c] ?? 0) / split.total) * 100 : 0, 0)})</span>
+                </td>
+              </tr>
+            ))}
+            <tr className="font-semibold">
+              <td className="py-2">Total</td>
+              {split.members.map(m => <td key={m.key} className="py-2 pl-3 text-right mono-num">{fmtINR(m.value)}</td>)}
+              <td className="py-2 pl-3 text-right mono-num">{fmtINR(split.total)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div className="text-[10px] text-muted-foreground mt-2">Percentages in brackets are of that member's own portfolio.</div>
+    </Card>
+  );
+}
+
+function MemberHoldingsCard({ split }: { split: FamilySplit }) {
+  return (
+    <Card title="Holdings segregated by member">
+      <div className="space-y-3">
+        {split.members.map(m => (
+          <details key={m.key} open className="border border-border rounded-sm">
+            <summary className="px-3 py-2 cursor-pointer text-xs font-semibold flex items-center gap-2 bg-secondary/40">
+              <User className="w-3.5 h-3.5" /> {m.name}
+              <span className="ml-auto mono-num font-normal text-muted-foreground">{m.holdings.length} holdings · {fmtINR(m.value)} · {pct(m.share)} of family</span>
+            </summary>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                  <tr className="border-b border-border">
+                    <th className="text-left py-2 px-3">Holding</th>
+                    <th className="text-left py-2">Asset class</th>
+                    <th className="text-right py-2">Value</th>
+                    <th className="text-right py-2">% of member</th>
+                    <th className="text-right py-2 px-3">% of family</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...m.holdings].sort((a, b) => b.value - a.value).map((h, i) => (
+                    <tr key={`${h.isin}-${i}`} className="border-b border-border/40">
+                      <td className="py-1.5 px-3">{h.name}</td>
+                      <td className="py-1.5 text-muted-foreground">{assetClass(h)}</td>
+                      <td className="py-1.5 text-right mono-num">{fmtINR(h.value)}</td>
+                      <td className="py-1.5 text-right mono-num">{pct(m.value ? (h.value / m.value) * 100 : 0)}</td>
+                      <td className="py-1.5 px-3 text-right mono-num">{pct(split.total ? (h.value / split.total) * 100 : 0)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        ))}
+      </div>
+    </Card>
+  );
+}
 
 function Card({ title, children }: { title: string; children: React.ReactNode }) {
   return (

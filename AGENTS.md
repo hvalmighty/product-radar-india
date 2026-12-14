@@ -8,3 +8,4 @@
 
 - Saved uploads live in Lovable Cloud; server functions scope every read/write/delete by a server-issued HTTP-only capability digest and region, with direct table access denied, because portfolios are private and this app has no advisor accounts.
 - Saved portfolio lists share useSavedPortfolios across Held-Away Assets, Reports and Tax; legacy browser records remain readable but new uploads never persist in browser storage.
+- Family report member grouping and shares live in src/lib/family-split.ts with tests; the report renders one member or the consolidated family by scoping the portfolios passed to ReportView, so every section stays consistent in both views.

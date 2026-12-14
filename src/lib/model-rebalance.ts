@@ -7,7 +7,7 @@ export type AssetClass = (typeof ASSET_CLASSES)[number];
 export const MODEL_PROFILES = ["Conservative", "Moderate", "Aggressive"] as const;
 export type ModelProfile = (typeof MODEL_PROFILES)[number];
 
-type Mix = Record<AssetClass, number>;
+export type Mix = Record<AssetClass, number>;
 
 /** One security in a model portfolio with its target weight in percent. */
 export interface ModelLine { id: string; name: string; isin?: string; assetClass: AssetClass; weight: number }
@@ -139,14 +139,18 @@ export interface ModelComparison {
  * "securities": move to the exact model — match each model security's weight and exit everything else.
  * "asset-class": keep existing holdings, trim overweight classes pro rata and buy model securities for the shortfall.
  */
-export function compareToModel(holdings: Holding[], lines: ModelLine[], mode: RebalanceMode = "securities"): ModelComparison {
+export function compareToModel(
+  holdings: Holding[], lines: ModelLine[], mode: RebalanceMode = "securities",
+  /** Asset-class split of a holding when the caller already knows it; otherwise it is read from the name and category. */
+  mixOf?: (h: Holding, index: number) => Mix,
+): ModelComparison {
   const total = holdings.reduce((s, h) => s + h.value, 0);
   const pct = (v: number) => (total > 0 ? (v / total) * 100 : 0);
   const targets = modelTargets(lines);
   const weightSum = lines.reduce((s, l) => s + Math.max(0, l.weight), 0);
   const linePct = (l: ModelLine) => (weightSum > 0 ? (Math.max(0, l.weight) / weightSum) * 100 : 0);
 
-  const mixes = holdings.map(h => assetMix(h));
+  const mixes = holdings.map((h, i) => mixOf?.(h, i) ?? assetMix(h));
   const current = mix(0, 0);
   holdings.forEach((h, i) => { for (const c of ASSET_CLASSES) current[c] += h.value * (mixes[i]?.[c] ?? 0); });
   const rows: AllocationRow[] = ASSET_CLASSES.map(c => {
@@ -205,7 +209,7 @@ export function compareToModel(holdings: Holding[], lines: ModelLine[], mode: Re
       const held = heldByLine[li] ?? [];
       held.forEach(h => usedHolding.add(holdings.indexOf(h)));
       const currentValue = held.reduce((s, h) => s + h.value, 0);
-      const sell = held.reduce((s, h) => { const m = assetMix(h); return s + h.value * sellFraction[dominantClass(m)]; }, 0);
+      const sell = held.reduce((s, h) => { const m = mixes[holdings.indexOf(h)] ?? assetMix(h); return s + h.value * sellFraction[dominantClass(m)]; }, 0);
       const net = buy - sell;
       const price = held[0]?.price ?? 0;
       securities.push({

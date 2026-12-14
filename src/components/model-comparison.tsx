@@ -3,16 +3,15 @@ import { ArrowDownRight, ArrowUpRight, Download, Minus, Pencil, Plus, RotateCcw,
 import type { PortfolioParseResult } from "@/lib/ecas-parser";
 import { fmtMoney, useRegion, type Region } from "@/lib/region";
 import { mutualFunds, equityStocks, bonds } from "@/lib/research-data";
+import { defaultModels, useModelPortfolios } from "@/hooks/use-model-portfolios";
 import {
   ASSET_CLASSES, MODEL_DEFAULTS, MODEL_PROFILES, SINGLE_HOLDING_CAP_PCT, TOLERANCE_PP, compareToModel, modelTargets,
   type AssetClass, type ModelLine, type ModelProfile, type ModelSlot, type RebalanceMode, type TradeAction,
 } from "@/lib/model-rebalance";
 
-type Models = Record<ModelProfile, ModelLine[]>;
 type CatalogItem = { name: string; assetClass: AssetClass; kind: string; sub: string };
 
 const CLASS_COLORS: Record<AssetClass, string> = { Equity: "bg-mf", Debt: "bg-fd", "Gold & Alternates": "bg-ins", Cash: "bg-positive" };
-const storageKey = (r: Region) => `mpower.modelPortfolios.v1.${r}`;
 
 /** Securities of the active region's screener that can be put in a model. */
 function buildCatalog(): CatalogItem[] {
@@ -27,30 +26,6 @@ function buildCatalog(): CatalogItem[] {
   ];
 }
 
-const SLOT_MATCH: Record<string, RegExp> = {
-  "Large-cap index fund": /index|large/i, "Flexi-cap fund": /flexi|multi/i, "Mid-cap fund": /mid/i, "Small-cap fund": /small/i,
-  "Corporate bond fund": /corporate|credit|bond/i, "Gilt fund": /gilt|gov/i, "Gold ETF": /gold/i, "Liquid fund": /liquid|money market/i,
-};
-
-/** Default models: each slot is filled with the best-rated matching fund of the region, or left as a generic line. */
-function defaultModels(): Models {
-  const funds = [...mutualFunds].sort((a, b) => b.rating - a.rating || b.returns3y - a.returns3y);
-  const fill = (slots: ModelSlot[], profile: string): ModelLine[] => {
-    const used = new Set<string>();
-    return slots.map((s, i) => {
-      const re = SLOT_MATCH[s.label];
-      const pick = re ? funds.find(f => re.test(f.subCategory) && !used.has(f.name)) : undefined;
-      if (pick) used.add(pick.name);
-      return { id: `${profile}-${i}`, name: pick?.name ?? s.label, assetClass: s.assetClass, weight: s.weight };
-    });
-  };
-  return {
-    Conservative: fill(MODEL_DEFAULTS.Conservative.slots, "c"),
-    Moderate: fill(MODEL_DEFAULTS.Moderate.slots, "m"),
-    Aggressive: fill(MODEL_DEFAULTS.Aggressive.slots, "a"),
-  };
-}
-
 const ACTION_STYLE: Record<TradeAction, string> = {
   Buy: "bg-positive/15 text-positive", Sell: "bg-destructive/15 text-destructive", Exit: "bg-destructive text-destructive-foreground", Hold: "bg-secondary text-muted-foreground",
 };
@@ -59,26 +34,12 @@ export function ModelComparison({ result }: { result: PortfolioParseResult }) {
   const { region } = useRegion();
   const [profile, setProfile] = useState<ModelProfile>("Moderate");
   const [mode, setMode] = useState<RebalanceMode>("securities");
-  const [models, setModels] = useState<Models>(() => defaultModels());
+  const { models, update } = useModelPortfolios();
   const [editing, setEditing] = useState(false);
   const [search, setSearch] = useState("");
 
-  // Saved models are per region; loaded after mount because they live in the browser.
-  useEffect(() => {
-    let next = defaultModels();
-    try {
-      const raw = localStorage.getItem(storageKey(region));
-      if (raw) next = { ...next, ...(JSON.parse(raw) as Partial<Models>) };
-    } catch { /* keep defaults */ }
-    setModels(next);
-  }, [region]);
-
   function updateLines(fn: (lines: ModelLine[]) => ModelLine[]) {
-    setModels(prev => {
-      const next = { ...prev, [profile]: fn(prev[profile]) };
-      try { localStorage.setItem(storageKey(region), JSON.stringify(next)); } catch { /* noop */ }
-      return next;
-    });
+    update(prev => ({ ...prev, [profile]: fn(prev[profile]) }));
   }
   const addLine = (name: string, assetClass: AssetClass) => {
     updateLines(ls => [...ls, { id: `${Date.now()}-${ls.length}`, name, assetClass, weight: 0 }]);

@@ -3,6 +3,7 @@ import { createContext, useContext, Fragment, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Select as ClientSelect, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { PortfolioHealth } from "@/components/portfolio-health";
+import { PortfolioActions } from "@/components/portfolio-actions";
 import { ALL_CLIENTS_ID, scopePortfolioData } from "@/lib/portfolio-health";
 import {
   ArrowLeft, BarChart3, TrendingUp, TrendingDown, Users, Briefcase, Wallet, Target,
@@ -641,7 +642,7 @@ function PortfolioAnalytics() {
   const [clientId, setClientId] = useState(clientPortfolios[0]?.id ?? "");
   const [allClients, setAllClients] = useState(false);
   const scoped = scopePortfolioData(allClients ? ALL_CLIENTS_ID : clientId, clientPortfolios, flatHoldings, lookthroughHoldings);
-  const [view, setView] = useState<"healthcheck" | "pivot" | "drift" | "concentration" | "underperform" | "fees" | "liquidity" | "sectorheat" | "risk" | "riskratios" | "attribution" | "lookup" | "drivers">("healthcheck");
+  const [view, setView] = useState<"healthcheck" | "pivot" | "drift" | "concentration" | "underperform" | "fees" | "liquidity" | "sectorheat" | "risk" | "riskratios" | "attribution" | "lookup" | "drivers" | "actions">("healthcheck");
 
   return (
     <main className="px-4 sm:px-6 py-5 space-y-5 max-w-[1600px] mx-auto">
@@ -681,6 +682,7 @@ function PortfolioAnalytics() {
         {([
           { k: "healthcheck",   label: "Health Dashboard",         icon: <Shield className="h-3.5 w-3.5" /> },
           { k: "drivers", label: "Portfolio Health & Drivers", icon: <Activity className="h-3.5 w-3.5" /> },
+          { k: "actions",       label: "Portfolio Actions",        icon: <Target className="h-3.5 w-3.5" /> },
           { k: "pivot",         label: "Holdings Pivot",           icon: <Settings2 className="h-3.5 w-3.5" /> },
           { k: "drift",         label: "Allocation Drift vs IPS",  icon: <Target className="h-3.5 w-3.5" /> },
           { k: "concentration", label: "Concentration Risk",       icon: <AlertTriangle className="h-3.5 w-3.5" /> },
@@ -708,6 +710,7 @@ function PortfolioAnalytics() {
         value={{ ...scoped, clientId: allClients ? ALL_CLIENTS_ID : scoped.selected?.id ?? "", setClientId, allClients, setAllClients }}
       >
       {view === "drivers" && scoped.selected && <PortfolioHealth portfolio={scoped.selected} lookthrough={scoped.lookthroughHoldings} />}
+      {view === "actions" && <PortfolioActionsView />}
       {view === "healthcheck" && <HealthDashboard />}
       {view === "pivot" && <HoldingsPivot />}
       {view === "drift" && <DriftView />}
@@ -1928,6 +1931,19 @@ function RatioTile({ label, value, hint, tone = "neutral" }: { label: string; va
       {hint && <div className="text-[10px] text-muted-foreground mt-1">{hint}</div>}
     </div>
   );
+}
+
+/** Risk-free rate used for the ratios behind Portfolio Actions (same default as Risk-Adjusted Ratios). */
+const ACTIONS_RF_PCT = 6.75;
+function PortfolioActionsView() {
+  const { selected: p, lookthroughHoldings, allClients } = usePortfolioScope();
+  const metrics = useMemo(() => {
+    if (!p) return null;
+    const r = computeRiskRatios(p, ACTIONS_RF_PCT);
+    return { sharpe: r.sharpe, benchSharpe: r.benchSharpe, sortino: r.sortino, info: r.info, beta: r.beta, portVol: r.portVolA, benchVol: r.benchVolA, trackingErr: r.trackingErrA };
+  }, [p]);
+  if (!p || !metrics) return <p className="text-sm text-muted-foreground">No client portfolio available.</p>;
+  return <PortfolioActions portfolio={p} lookthrough={lookthroughHoldings} metrics={metrics} allClients={allClients} />;
 }
 
 function RiskRatiosView() {
